@@ -1,0 +1,262 @@
+from __future__ import annotations
+import os
+from pathlib import Path
+import yaml
+import frontmatter
+import mistune
+from typing import Any, Dict, List, Optional
+from dataclasses import dataclass
+
+@dataclass
+class Config:
+    title: str = "Laporan Tugas"
+    author: str = "Nama Penulis"
+    theme: str = "default"
+    accent_color: str = "#000000" # Default black for formal reports
+    
+    # Indonesian Formal Report Standards (4cm left, 3cm others)
+    margin_top: str = "3cm"
+    margin_bottom: str = "3cm"
+    margin_left: str = "4cm"
+    margin_right: str = "3cm"
+    line_spacing: float = 1.5
+    font_size: str = "12pt"
+    font_family: str = "'Times New Roman', serif"
+    page_number_style: str = "decimal"
+    text_align: str = "justify" # Default alignment: justify, left, center, right
+    heading_align: str = "center" # Default heading alignment
+    paragraph_spacing: str = "1em" # Space after each paragraph
+    heading_spacing: str = "1em" # Space after each heading
+    first_line_indent: str = "0" # Indentation for the first line of paragraphs
+    list_indent: str = "1cm" # Indentation for lists (space from margin to text)
+    css: str = "" # Global custom CSS
+    
+    @classmethod
+    def load(cls, project_dir: Path) -> Config:
+        cfg_path = project_dir / "config.yaml"
+        if not cfg_path.exists():
+            return cls()
+        with open(cfg_path, "r", encoding="utf-8") as f:
+            data = yaml.safe_load(f) or {}
+            # Filter data to only include valid fields for Config dataclass
+            valid_fields = {f.name for f in cls.__dataclass_fields__.values()}
+            filtered_data = {k: v for k, v in data.items() if k in valid_fields}
+            return cls(**filtered_data)
+
+@dataclass
+class Section:
+    path: Path
+    metadata: Dict[str, Any]
+    content_html: str
+    chapter_num: Optional[int] = None
+    
+    @property
+    def layout(self) -> str:
+        return self.metadata.get("layout", "default")
+
+class Project:
+    def __init__(self, project_dir: str | Path):
+        self.project_dir = Path(project_dir).resolve()
+        self.config = Config.load(self.project_dir)
+        self.markdown = mistune.create_markdown(
+            escape=False,
+            plugins=["strikethrough", "table", "url"]
+        )
+        self.bib_data = self._load_bibliography()
+        self.citations_used = []
+        
+    def _load_bibliography(self) -> Dict[str, Any]:
+        bib_path = self.project_dir / "bibliography.yaml"
+        if not bib_path.exists():
+            return {}
+        with open(bib_path, "r", encoding="utf-8") as f:
+            try:
+                return yaml.safe_load(f) or {}
+            except Exception:
+                return {}
+
+    def _process_directives(self, content: str, chapter_num: Optional[int] = None) -> str:
+        import re
+        
+        # Figure Counter (State within this section processing)
+        self._fig_count = 0
+
+        # Handle ::: figure
+        def repl_figure(match):
+            inner = match.group(1).strip()
+            # Simple line-based parser for figure attributes
+            data = {}
+            for line in inner.split('\n'):
+                if ':' in line:
+                    k, v = line.split(':', 1)
+                    data[k.strip().lower()] = v.strip()
+            
+            src = data.get('src', '')
+            caption = data.get('caption', '')
+            
+            self._fig_count += 1
+            label = f"Gambar {chapter_num}.{self._fig_count}" if chapter_num else f"Gambar {self._fig_count}"
+            
+            return f"""
+<div class="figure-container">
+    <img src="{src}" alt="{caption}">
+    <div class="figure-caption"><strong>{label}</strong>: {caption}</div>
+</div>
+"""
+
+        content = re.sub(r'::: figure\s*\n(.*?)\n:::', repl_figure, content, flags=re.DOTALL)
+
+        # Handle ::: container directives
+        def repl_container(match):
+            cls = match.group(1).strip()
+            inner = match.group(2).strip()
+            if cls in ['left', 'right', 'center', 'justify']:
+                cls = f"text-{cls}"
+            # Ensure there are blank lines around inner content for proper MD parsing
+            return f'\n<div class="{cls}">\n\n{inner}\n\n</div>\n'
+
+        content = re.sub(r':::\s*(\w+)\s*\n(.*?)\n:::', repl_container, content, flags=re.DOTALL)
+        
+        # Handle Citations [@key]
+        def repl_citation(match):
+            key = match.group(1)
+            if key in self.bib_data:
+                if key not in self.citations_used:
+                    self.citations_used.append(key)
+                entry = self.bib_data[key]
+                author = entry.get('author', 'Anon')
+                year = entry.get('year', 'n.d.')
+                return f'({author}, {year})'
+            return f'<span style="color:red">[@{key} not found]</span>'
+            
+        content = re.sub(r'\[@(\w+)\]', repl_citation, content)
+        
+        return content
+
+    def get_sections(self) -> List[Section]:
+        sections_dir = self.project_dir / "sections"
+        if not sections_dir.exists():
+            sections_dir.mkdir(parents=True, exist_ok=True)
+            
+        md_files = sorted(list(sections_dir.glob("*.md")))
+        cover_path = self.project_dir / "cover.md"
+        if cover_path.exists():
+            md_files.insert(0, cover_path)
+            
+        sections = []
+        self.citations_used = []
+        current_chapter = 0
+        
+        for p in md_files:
+            post = frontmatter.load(p)
+            layout = post.metadata.get("layout", "default")
+            
+            chapter_num = None
+            if layout in ["default", "main"]:
+                current_chapter += 1
+                chapter_num = current_chapter
+            
+            processed_content = self._process_directives(post.content, chapter_num)
+            html = self.markdown(processed_content)
+            
+            # Auto-inject Heading IDs for TOC
+            import re
+            def add_id(match):
+                level = match.group(1)
+                text = match.group(2)
+                slug = re.sub(r'[^\w]+', '-', text.lower()).strip('-')
+                return f'<h{level} id="{slug}">{text}</h{level}>'
+            
+            html = re.sub(r'<h([1-6])>(.*?)</h\1>', add_id, html)
+            
+            sections.append(Section(
+                path=p,
+                metadata=post.metadata,
+                content_html=html,
+                chapter_num=chapter_num
+            ))
+            
+        return sections
+
+    def validate(self) -> List[Dict[str, str]]:
+        errors = []
+        sections = self.get_sections() # This also fills citations_used
+        
+        # Check Images
+        import re
+        for s in sections:
+            # Check Markdown style images: ![...](path)
+            # and our new figure directive style (which rendered as <img src="...">)
+            img_refs = re.findall(r'<img\s+.*?src=["\'](.*?)["\']', s.content_html)
+            for ref in img_refs:
+                # Handle absolute vs relative
+                ref_path = self.project_dir / ref.lstrip('/')
+                if not ref_path.exists():
+                    errors.append({
+                        "type": "error",
+                        "file": s.path.name,
+                        "message": f"Image not found: {ref}"
+                    })
+                    
+        # Check Citations
+        # The citations_used is already filled by get_sections calls
+        # but we need to check the raw content for missing keys
+        for s in sections:
+            raw_content = s.path.read_text(encoding="utf-8")
+            keys = re.findall(r'\[@(\w+)\]', raw_content)
+            for k in keys:
+                if k not in self.bib_data:
+                    errors.append({
+                        "type": "error",
+                        "file": s.path.name,
+                        "message": f"Citation key not found in bibliography: @{k}"
+                    })
+                    
+        return errors
+
+    def _generate_bibliography_html(self) -> str:
+        if not self.citations_used:
+            return ""
+        
+        html = '<div class="bibliography"><h1>Daftar Pustaka</h1><ul>'
+        # Sort used citations by author
+        sorted_keys = sorted(self.citations_used, key=lambda k: self.bib_data[k].get('author', '').lower())
+        
+        for key in sorted_keys:
+            entry = self.bib_data[key]
+            text = entry.get('text', f"{entry.get('author')}. ({entry.get('year')}). {entry.get('title')}.")
+            html += f'<li>{text}</li>'
+        html += '</ul></div>'
+        return html
+
+    def _extract_toc_data(self, sections: List[Section]) -> List[Dict[str, Any]]:
+        import re
+        toc = []
+        for s in sections:
+            # Find all headings with IDs
+            headings = re.findall(r'<h([1-3]) id="(.*?)">(.*?)</h\1>', s.content_html)
+            for level, slug, text in headings:
+                # Strip HTML tags (like <span>) from the text for TOC display
+                clean_text = re.sub(r'<[^>]+>', '', text)
+                toc.append({
+                    'level': int(level),
+                    'id': slug,
+                    'text': clean_text
+                })
+        return toc
+
+    def render_full_html(self, template_env, is_preview=False) -> str:
+        sections = self.get_sections()
+        toc_data = self._extract_toc_data(sections)
+        bib_html = self._generate_bibliography_html()
+        
+        # In Theme Engine, layout.html is always the entry point for a theme
+        template = template_env.get_template("layout.html")
+        return template.render(
+            config=self.config,
+            sections=sections,
+            toc_data=toc_data,
+            bibliography_html=bib_html,
+            project_dir=self.project_dir.as_posix(),
+            is_preview=is_preview
+        )

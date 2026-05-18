@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>{{ config.title }}</title>
+    {% if is_preview %}
+    <base href="/assets/">
+    {% endif %}
+    <style>
+        :root {
+            --accent-color: {{ config.accent_color }};
+            --font-family: {{ config.font_family }};
+            --font-size: {{ config.font_size }};
+            --page-width: 210mm;
+            --page-height: 297mm;
+            
+            /* Dynamic Margins */
+            --m-top: {{ config.margin_top }};
+            --m-bottom: {{ config.margin_bottom }};
+            --m-left: {{ config.margin_left }};
+            --m-right: {{ config.margin_right }};
+            --line-spacing: {{ config.line_spacing }};
+            --text-align: {{ config.text_align }};
+            --heading-align: {{ config.heading_align }};
+            --p-spacing: {{ config.paragraph_spacing }};
+            --h-spacing: {{ config.heading_spacing }};
+            --first-line-indent: {{ config.first_line_indent }};
+            --list-indent: {{ config.list_indent }};
+        }
+
+        /* --- PRINT STYLES (PDF Generation) --- */
+        @media print {
+            @page {
+                size: A4;
+                margin: {{ config.margin_top }} {{ config.margin_right }} {{ config.margin_bottom }} {{ config.margin_left }};
+            }
+            
+            /* Specific section overrides */
+            {% for section in sections %}
+            .section-{{ loop.index }} {
+                page: p{{ loop.index }};
+                line-height: {{ section.metadata.get('line_spacing', config.line_spacing) }};
+            }
+            
+            @page p{{ loop.index }} {
+                margin: {{ section.metadata.get('margin_top', config.margin_top) }} 
+                        {{ section.metadata.get('margin_right', config.margin_right) }} 
+                        {{ section.metadata.get('margin_bottom', config.margin_bottom) }} 
+                        {{ section.metadata.get('margin_left', config.margin_left) }};
+                
+                {% set pattern = section.metadata.get('page_pattern', '') %}
+                {% if not pattern %}
+                    {% if section.metadata.layout == 'cover' %}{% set pattern = 'none' %}
+                    {% elif section.metadata.layout == 'front' %}{% set pattern = 'center' %}
+                    {% else %}{% set pattern = 'formal' %}{% endif %}
+                {% endif %}
+
+                {% if pattern == 'center' %}
+                    @bottom-center {
+                        content: counter(page, {{ section.metadata.get('page_style', config.page_number_style) }});
+                        font-family: var(--font-family);
+                        font-size: 11pt;
+                    }
+                {% elif pattern == 'formal' %}
+                    /* Default for pages 2+ : Top Right */
+                    @top-right {
+                        content: counter(page, {{ section.metadata.get('page_style', config.page_number_style) }});
+                        font-family: var(--font-family);
+                        font-size: 11pt;
+                    }
+                    /* Override for First Page: Bottom Center */
+                    &:first {
+                        @top-right { content: none; }
+                        @bottom-center {
+                            content: counter(page, {{ section.metadata.get('page_style', config.page_number_style) }});
+                            font-family: var(--font-family);
+                            font-size: 11pt;
+                        }
+                    }
+                {% endif %}
+            }
+            {% endfor %}
+            
+            .section-break { page-break-before: always; }
+        }
+
+        /* --- SCREEN STYLES (Web Preview) --- */
+        @media screen {
+            body {
+                background: #525659;
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                padding: 50px 0;
+                margin: 0;
+                transform-origin: top center;
+                /* Automatic scale to fit width - slightly smaller than 100% to show margins */
+                zoom: 0.85; 
+            }
+            @supports not (zoom: 0.85) {
+                body {
+                    transform: scale(0.85);
+                }
+            }
+            .section {
+                background-color: white;
+                background-image: 
+                    linear-gradient(to bottom, transparent 296.8mm, rgba(255,0,0,0.1) 296.8mm, rgba(255,0,0,0.1) 297mm);
+                background-size: 100% 297mm;
+                width: var(--page-width);
+                min-height: var(--page-height);
+                
+                padding: var(--m-top) var(--m-right) var(--m-bottom) var(--m-left);
+                box-sizing: border-box;
+                margin-bottom: 50px; /* More spacing between sections */
+                box-shadow: 0 10px 30px rgba(0,0,0,0.4);
+                position: relative;
+            }
+
+            .section::before {
+                content: "";
+                position: absolute;
+                top: var(--m-top); left: var(--m-left); right: var(--m-right); bottom: var(--m-bottom);
+                border: 1px dashed rgba(0,0,0,0.05);
+                pointer-events: none;
+                z-index: 10;
+            }
+            
+            .section::after {
+                content: "--- END OF SECTION ---";
+                display: block;
+                text-align: center;
+                font-size: 10pt;
+                color: #aaa;
+                margin-top: 2em;
+            }
+        }
+
+        /* --- COMMON CONTENT STYLES --- */
+        body {
+            font-family: var(--font-family);
+            line-height: var(--line-spacing);
+            font-size: var(--font-size);
+            color: #000000;
+        }
+
+        /* Alignment Utilities */
+        .text-left { text-align: left !important; }
+        .text-center { text-align: center !important; }
+        .text-right { text-align: right !important; }
+        .text-justify { text-align: justify !important; }
+        
+        h1, h2, h3 {
+            color: var(--accent-color);
+            text-align: var(--heading-align);
+            line-height: var(--line-spacing);
+            margin-top: 0;
+            margin-bottom: var(--h-spacing);
+            font-weight: bold;
+        }
+
+        .section-cover {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+        }
+
+        p { 
+            text-align: var(--text-align); 
+            margin-top: 0; 
+            margin-bottom: var(--p-spacing); 
+            text-indent: var(--first-line-indent);
+        }
+
+        /* Lists Styling (Formal Indonesian Standard: Marker at margin, content indented from line 1) */
+        ul, ol {
+            margin-top: 0;
+            margin-bottom: var(--p-spacing);
+            padding-left: 0;
+            list-style: none;
+        }
+        ol { 
+            counter-reset: list-counter; 
+        }
+        li {
+            position: relative;
+            margin-bottom: calc(var(--p-spacing) / 2);
+            text-align: var(--text-align);
+            padding-left: var(--list-indent);
+        }
+        ol li {
+            counter-increment: list-counter;
+        }
+        ol li::before {
+            content: counter(list-counter) ".";
+            position: absolute;
+            left: 0;
+            top: 0;
+            width: var(--list-indent);
+            text-align: left;
+        }
+        ul li::before {
+            content: "•";
+            position: absolute;
+            left: 0;
+            top: 0;
+            width: var(--list-indent);
+            text-align: left;
+        }
+        li > p {
+            display: block;
+            text-indent: 0;
+            margin-bottom: 0;
+        }
+
+        .note {
+            background-color: #f8f9fa;
+            border-left: 5px solid var(--accent-color);
+            padding: 1em;
+            margin: 1em 0;
+            font-style: italic;
+        }
+        
+        /* Table of Contents (TOC) */
+        .toc h1 { text-align: center; text-transform: uppercase; margin-bottom: 20pt; }
+        .toc ul { list-style: none; padding-left: 0; }
+        .toc li { 
+            margin-bottom: 8pt;
+            display: flex;
+            align-items: baseline;
+            font-size: 12pt;
+            list-style-type: none !important;
+            padding-left: 0 !important;
+            position: static !important;
+        }
+        .toc li::before {
+            content: none !important;
+        }
+        .toc a { 
+            text-decoration: none; 
+            color: inherit;
+            display: flex;
+            width: 100%;
+            align-items: baseline;
+        }
+        .toc .toc-text {
+            flex-shrink: 0;
+        }
+        .toc .toc-leader {
+            flex-grow: 1;
+            border-bottom: 1px dotted #000;
+            margin: 0 5px;
+            position: relative;
+            top: -4px;
+        }
+        .toc .page-num {
+            flex-shrink: 0;
+            text-align: right;
+            min-width: 20pt;
+        }
+        .toc .page-num::after {
+            content: target-counter(attr(href), page);
+        }
+        
+        /* Hierarchy Levels */
+        .toc-h1 { font-weight: bold; text-transform: uppercase; }
+        .toc-h2 { font-weight: bold; }
+        .toc-h3 { }
+
+        /* Bibliography */
+        .bibliography ul { list-style: none; padding-left: 0; }
+        .bibliography li { 
+            margin-bottom: 10pt; 
+            text-indent: -1.5em; 
+            padding-left: 1.5em; 
+        }
+        .bibliography li::before {
+            content: none !important; /* Remove the global bullet marker */
+        }
+
+        img { max-width: 100%; height: auto; display: block; margin: 1em auto; }
+        .figure-caption { text-align: center; font-style: italic; font-size: 10pt; margin-top: -5pt; margin-bottom: 15pt; }
+
+        /* Global Custom CSS from Config */
+        {{ config.css | safe }}
+    </style>
+</head>
+<body>
+    {% for section in sections %}
+        {% if section.metadata.css %}
+        <style>
+            /* Scoped CSS for this section only */
+            .section-id-{{ loop.index }} {
+                {{ section.metadata.css | safe }}
+            }
+        </style>
+        {% endif %}
+        <div class="section section-{{ section.layout }} section-{{ loop.index }} section-id-{{ loop.index }} {% if not loop.first %}section-break{% endif %}"
+             style="--m-top: {{ section.metadata.get('margin_top', config.margin_top) }}; 
+                    --m-bottom: {{ section.metadata.get('margin_bottom', config.margin_bottom) }};
+                    --m-left: {{ section.metadata.get('margin_left', config.margin_left) }};
+                    --m-right: {{ section.metadata.get('margin_right', config.margin_right) }};
+                    --line-spacing: {{ section.metadata.get('line_spacing', config.line_spacing) }};
+                    --text-align: {{ section.metadata.get('text_align', config.text_align) }};
+                    --heading-align: {{ section.metadata.get('heading_align', config.heading_align) }};
+                    --p-spacing: {{ section.metadata.get('paragraph_spacing', config.paragraph_spacing) }};
+                    --h-spacing: {{ section.metadata.get('heading_spacing', config.heading_spacing) }};
+                    --first-line-indent: {{ section.metadata.get('first_line_indent', config.first_line_indent) }};
+                    --list-indent: {{ section.metadata.get('list_indent', config.list_indent) }};">
+            
+            {# Prepare TOC HTML #}
+            {% set toc_html %}
+                <div class="toc">
+                    <ul>
+                        {% for item in toc_data %}
+                        <li class="toc-h{{ item.level }}">
+                            <a href="#{{ item.id }}">
+                                <span class="toc-text">{{ item.text }}</span>
+                                <span class="toc-leader"></span>
+                                <span class="page-num" href="#{{ item.id }}"></span>
+                            </a>
+                        </li>
+                        {% endfor %}
+                    </ul>
+                </div>
+            {% endset %}
+
+            {# Render content with replacements #}
+            {{ section.content_html 
+                | replace("[[TOC]]", toc_html) 
+                | replace("[[BIBLIOGRAPHY]]", bibliography_html) 
+                | safe 
+            }}
+        </div>
+    {% endfor %}
+</body>
+</html>
