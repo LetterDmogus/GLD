@@ -818,7 +818,9 @@ async def shutdown_event():
 @app.post("/api/dashboard/open/{name}")
 async def open_project(name: str):
     projects_dir = Path("projects")
-    project_path = projects_dir / name
+    # Sanitize name to prevent path traversal
+    safe_name = Path(name).name
+    project_path = projects_dir / safe_name
     
     if not project_path.exists():
         raise HTTPException(status_code=404, detail="Project not found")
@@ -865,7 +867,9 @@ async def list_dashboard_projects():
 @app.post("/api/dashboard/export/{name}")
 async def export_project(name: str):
     projects_dir = Path("projects")
-    project_path = projects_dir / name
+    # Sanitize name to prevent path traversal
+    safe_name = Path(name).name
+    project_path = projects_dir / safe_name
 
     if not project_path.exists():
         raise HTTPException(status_code=404, detail="Project not found")
