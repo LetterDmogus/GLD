@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Glide
+Comment=General Language Document Generator
+Exec=/home/floaty/Documents/Python/GLD/.venv/bin/python3 /home/floaty/Documents/Python/GLD/glide_gui.py
+Icon=/home/floaty/Documents/Python/GLD/glide_icon.svg
+Path=/home/floaty/Documents/Python/GLD
+Terminal=false
+Categories=Office;Development;
