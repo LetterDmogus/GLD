@@ -49,24 +49,48 @@ def get_template_env(theme_name: str = "default"):
 
 @app.get("/", response_class=HTMLResponse)
 async def dashboard():
-    return """
-<!DOCTYPE html>
-<html>
-<head><title>Glide Dashboard</title></head>
-<body>
-  <h1>Glide Projects</h1>
-  <div id="project-list">Loading...</div>
-  <script>
-    fetch('/api/dashboard/projects')
-      .then(r => r.json())
-      .then(data => {
-        const list = document.getElementById('project-list');
-        list.innerHTML = data.projects.map(p => `<div>📄 ${p.name}</div>`).join('');
-      });
-  </script>
-</body>
-</html>
-"""
+    DASHBOARD_HTML = """
+    <!DOCTYPE html>
+    <html>
+    <head>
+        <title>Glide Dashboard</title>
+        <style>
+            body { font-family: sans-serif; background: #191a21; color: #f8f8f2; padding: 40px; }
+            .project-card { background: #282a36; padding: 20px; border-radius: 8px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; }
+            button { background: #50fa7b; color: #282a36; border: none; padding: 8px 16px; border-radius: 4px; cursor: pointer; font-weight: bold; }
+            button:hover { background: #8be9fd; }
+        </style>
+    </head>
+    <body>
+      <h1>Glide Projects</h1>
+      <div id="project-list">Loading...</div>
+      <script>
+        function openProject(name) {
+            fetch('/api/dashboard/open/' + name, { method: 'POST' })
+                .then(r => r.json())
+                .then(data => {
+                    if (data.redirect) window.location.href = data.redirect;
+                    else alert(data.detail || "Error opening project");
+                });
+        }
+
+        fetch('/api/dashboard/projects')
+          .then(r => r.json())
+          .then(data => {
+            const list = document.getElementById('project-list');
+            list.innerHTML = data.projects.map(p => `
+                <div class="project-card">
+                    <span>📄 ${p.name}</span>
+                    <button onclick="openProject('${p.name}')">Open</button>
+                </div>
+            `).join('');
+          });
+      </script>
+    </body>
+    </html>
+    """
+    return DASHBOARD_HTML
+
 
 @app.get("/editor", response_class=HTMLResponse)
 async def editor_index():
@@ -139,6 +163,12 @@ async def editor_index():
         .status-bar { height: 25px; background: #191a21; font-size: 11px; display: flex; align-items: center; padding: 0 10px; color: #6272a4; flex-shrink: 0; }
         
         input, textarea { outline: none; }
+
+        /* Modal Styles */
+        #help-modal { display: none; position: fixed; z-index: 1000; left: 0; top: 0; width: 100%; height: 100%; background-color: rgba(0,0,0,0.7); }
+        .modal-content { background-color: #282a36; margin: 5% auto; padding: 20px; border: 1px solid #44475a; width: 80%; max-width: 900px; border-radius: 8px; max-height: 85vh; overflow-y: auto; position: relative; }
+        .close { color: #6272a4; float: right; font-size: 28px; font-weight: bold; cursor: pointer; }
+        .close:hover { color: #ff79c6; }
     </style>
 </head>
 <body>
@@ -150,7 +180,11 @@ async def editor_index():
     </div>
     <div id="app">
         <div id="toolbar">
-            <div style="font-weight: bold; color: #ff79c6; cursor: pointer" onclick="location.reload()">GLD <span style="color: #f1fa8c;">NEXT</span></div>
+            <div style="display: flex; align-items: center;">
+                <button class="btn" style="margin-right: 15px; background: #44475a;" onclick="window.location.href='/'">⬅ Back</button>
+                <button class="btn" style="margin-right: 15px;" onclick="toggleSidebar()">☰</button>
+                <div style="font-weight: bold; color: #ff79c6; cursor: pointer" onclick="location.reload()">GLD <span style="color: #f1fa8c;">NEXT</span></div>
+            </div>
             <div>
                 <span id="save-status" style="font-size: 12px; margin-right: 10px; color: #6272a4;"></span>
                 <button class="btn" style="background: #bd93f9; color: #282a36; font-weight: bold;" onclick="openHelp()">❓ Help</button>
@@ -216,6 +250,11 @@ async def editor_index():
         let saveTimeout;
 
         window.onload = () => {
+            const sidebarHidden = localStorage.getItem('sidebarHidden') === 'true';
+            if (sidebarHidden) {
+                document.getElementById('sidebar').style.display = 'none';
+                document.getElementById('resizer-left').style.display = 'none';
+            }
             initResizers();
             editor = CodeMirror.fromTextArea(document.getElementById('editor'), {
                 mode: 'yaml-frontmatter',
@@ -268,6 +307,22 @@ async def editor_index():
                 }
             });
         };
+
+        function toggleSidebar() {
+            const sidebar = document.getElementById('sidebar');
+            const resizer = document.getElementById('resizer-left');
+            const isHidden = sidebar.style.display === 'none';
+            
+            if (isHidden) {
+                sidebar.style.display = 'flex';
+                resizer.style.display = 'block';
+                localStorage.setItem('sidebarHidden', 'false');
+            } else {
+                sidebar.style.display = 'none';
+                resizer.style.display = 'none';
+                localStorage.setItem('sidebarHidden', 'true');
+            }
+        }
 
         function initResizers() {
             const leftResizer = document.getElementById('resizer-left');
@@ -689,15 +744,48 @@ async def editor_index():
 </html>
     """
 
+import tempfile
+from .package import unpack_project
+
+@app.post("/api/dashboard/open/{name}")
+async def open_project(name: str):
+    projects_dir = Path("projects")
+    project_path = projects_dir / name
+    
+    if not project_path.exists():
+        raise HTTPException(status_code=404, detail="Project not found")
+        
+    if project_path.is_dir():
+        # Open folder directly (Advanced mode)
+        init_app(project_path)
+        return {"status": "ok", "redirect": "/editor"}
+    else:
+        # It's a .gld file, unpack to temporary directory
+        temp_dir = Path(tempfile.mkdtemp(prefix="glide_proj_"))
+        try:
+            unpack_project(project_path, temp_dir)
+            init_app(temp_dir)
+            return {"status": "ok", "redirect": "/editor"}
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"Failed to unpack project: {str(e)}")
+
 @app.get("/api/dashboard/projects")
 async def list_dashboard_projects():
-    # Basic implementation: list .gld files in 'projects/'
+    # List both .gld files and folders in 'projects/'
     projects_dir = Path("projects")
     projects_dir.mkdir(exist_ok=True)
     
-    gld_files = list(projects_dir.glob("*.gld"))
-    project_list = [{"name": f.name, "path": str(f)} for f in gld_files]
+    project_list = []
     
+    # Check for .gld files
+    for f in projects_dir.glob("*.gld"):
+        project_list.append({"name": f.name, "type": "gld", "path": str(f)})
+        
+    # Check for folders (excluding hidden ones)
+    for d in projects_dir.iterdir():
+        if d.is_dir() and not d.name.startswith("."):
+            project_list.append({"name": d.name, "type": "folder", "path": str(d)})
+            
     return {"projects": project_list}
 
 @app.get("/api/files")
@@ -843,15 +931,18 @@ async def upload_image(file: UploadFile = File(...)):
         
     return {"status": "ok", "filename": file.filename}
 
-def start_server(project_dir: Path):
+def init_app(project_dir: Path):
     global PROJECT_DIR
     PROJECT_DIR = project_dir.resolve()
     
+    # Mount project-specific static files
     images_dir = PROJECT_DIR / "images"
     if images_dir.exists():
         app.mount("/images", StaticFiles(directory=str(images_dir)), name="images")
         
     app.mount("/assets", StaticFiles(directory=str(PROJECT_DIR)), name="assets")
-    
+
+def start_server(project_dir: Path):
+    init_app(project_dir)
     print(f"GLD Next IDE starting at http://localhost:8000")
     uvicorn.run(app, host="0.0.0.0", port=8000)
