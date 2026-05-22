@@ -35,53 +35,30 @@
                 margin: {{ config.margin_top }} {{ config.margin_right }} {{ config.margin_bottom }} {{ config.margin_left }};
             }
             
-            /* Specific section overrides */
             {% for section in sections %}
             .section-{{ loop.index }} {
-                page: p{{ loop.index }};
+                break-before: page;
                 line-height: {{ section.metadata.get('line_spacing', config.line_spacing) }};
-            }
-            
-            @page p{{ loop.index }} {
-                margin: {{ section.metadata.get('margin_top', config.margin_top) }} 
-                        {{ section.metadata.get('margin_right', config.margin_right) }} 
-                        {{ section.metadata.get('margin_bottom', config.margin_bottom) }} 
-                        {{ section.metadata.get('margin_left', config.margin_left) }};
-                
-                {% set pattern = section.metadata.get('page_pattern', '') %}
-                {% if not pattern %}
-                    {% if section.metadata.layout == 'cover' %}{% set pattern = 'none' %}
-                    {% elif section.metadata.layout == 'front' %}{% set pattern = 'center' %}
-                    {% else %}{% set pattern = 'formal' %}{% endif %}
-                {% endif %}
-
-                {% if pattern == 'center' %}
-                    @bottom-center {
-                        content: counter(page, {{ section.metadata.get('page_style', config.page_number_style) }});
-                        font-family: var(--font-family);
-                        font-size: 11pt;
-                    }
-                {% elif pattern == 'formal' %}
-                    /* Default for pages 2+ : Top Right */
-                    @top-right {
-                        content: counter(page, {{ section.metadata.get('page_style', config.page_number_style) }});
-                        font-family: var(--font-family);
-                        font-size: 11pt;
-                    }
-                    /* Override for First Page: Bottom Center */
-                    &:first {
-                        @top-right { content: none; }
-                        @bottom-center {
-                            content: counter(page, {{ section.metadata.get('page_style', config.page_number_style) }});
-                            font-family: var(--font-family);
-                            font-size: 11pt;
-                        }
-                    }
-                {% endif %}
             }
             {% endfor %}
             
-            .section-break { page-break-before: always; }
+            @page {
+                @top-right {
+                    content: element(header-right, first);
+                }
+                @bottom-center {
+                    content: element(footer-center, first);
+                }
+            }
+
+            .run-header-empty { position: running(header-right); display: block; height: 10pt; }
+            .run-footer-empty { position: running(footer-center); display: block; height: 10pt; }
+
+            .run-header-num { position: running(header-right); display: block; text-align: right; }
+            .run-header-num::before { content: counter(page, {{ config.page_number_style }}); font-family: var(--font-family); font-size: 11pt; }
+
+            .run-footer-num { position: running(footer-center); display: block; text-align: center; }
+            .run-footer-num::before { content: counter(page, {{ config.page_number_style }}); font-family: var(--font-family); font-size: 11pt; }
         }
 
         /* --- SCREEN STYLES (Web Preview) --- */
@@ -289,6 +266,13 @@
 </head>
 <body>
     {% for section in sections %}
+        {% set pattern = section.metadata.get('page_pattern', '') %}
+        {% if not pattern %}
+            {% if section.metadata.layout == 'cover' %}{% set pattern = 'none' %}
+            {% elif section.metadata.layout == 'front' %}{% set pattern = 'center' %}
+            {% else %}{% set pattern = 'formal' %}{% endif %}
+        {% endif %}
+        
         {% if section.metadata.css %}
         <style>
             /* Scoped CSS for this section only */
@@ -310,6 +294,20 @@
                     --first-line-indent: {{ section.metadata.get('first_line_indent', config.first_line_indent) }};
                     --list-indent: {{ section.metadata.get('list_indent', config.list_indent) }};">
             
+            <!-- Running elements for dynamic page numbering -->
+            {% if pattern == 'formal' %}
+            <div class="run-header-empty"></div>
+            <div class="run-footer-num"></div>
+            <div class="run-header-num"></div>
+            <div class="run-footer-empty"></div>
+            {% elif pattern == 'center' %}
+            <div class="run-header-empty"></div>
+            <div class="run-footer-num"></div>
+            {% else %}
+            <div class="run-header-empty"></div>
+            <div class="run-footer-empty"></div>
+            {% endif %}
+
             {# Prepare TOC HTML #}
             {% set toc_html %}
                 <div class="toc">
