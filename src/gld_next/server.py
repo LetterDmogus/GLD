@@ -668,6 +668,17 @@ async def index():
 </html>
     """
 
+@app.get("/api/dashboard/projects")
+async def list_dashboard_projects():
+    # Basic implementation: list .gld files in 'projects/'
+    projects_dir = Path("projects")
+    projects_dir.mkdir(exist_ok=True)
+    
+    gld_files = list(projects_dir.glob("*.gld"))
+    project_list = [{"name": f.name, "path": str(f)} for f in gld_files]
+    
+    return {"projects": project_list}
+
 @app.get("/api/files")
 async def list_files():
     project = Project(PROJECT_DIR)
