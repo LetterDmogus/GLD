@@ -7,3 +7,6 @@ uvicorn
 pyyaml
 watchfiles
 pywebview
+python-multipart
+pythonnet
+httpx
