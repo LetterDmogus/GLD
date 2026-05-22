@@ -1197,7 +1197,16 @@ async def save_file(filename: str, body: FileContent):
         path = PROJECT_DIR / "sections" / filename
         path.parent.mkdir(parents=True, exist_ok=True)
         
-    path.write_text(body.content, encoding="utf-8")
+    # Atomic write to prevent file corruption during auto-saves
+    temp_path = path.with_suffix(path.suffix + '.tmp')
+    try:
+        temp_path.write_text(body.content, encoding="utf-8")
+        os.replace(temp_path, path)
+    except Exception as e:
+        if temp_path.exists():
+            temp_path.unlink()
+        raise HTTPException(status_code=500, detail=f"Failed to save file: {str(e)}")
+        
     return {"status": "ok"}
 
 class BuildRequest(BaseModel):
