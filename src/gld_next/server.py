@@ -62,9 +62,10 @@ async def dashboard():
     <html>
     <head>
         <title>Glide Dashboard</title>
+        <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
         <script src="/static/libs/lucide/lucide.min.js"></script>
         <style>
-            body { font-family: sans-serif; background: #191a21; color: #f8f8f2; padding: 40px; }
+            body { font-family: sans-serif; background: #191a21; color: #f8f8f2; padding: 40px; touch-action: pan-x pan-y; }
             .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 30px; }
             .project-card { background: #282a36; padding: 20px; border-radius: 8px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; border: 1px solid #44475a; }
             .project-card:hover { border-color: #6272a4; }
@@ -194,7 +195,7 @@ async def editor_index():
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>GLIDE NEXT - IDE</title>
     <!-- CodeMirror Local -->
     <link rel="stylesheet" href="/static/libs/codemirror/codemirror.min.css">
@@ -203,10 +204,10 @@ async def editor_index():
     <script src="/static/libs/codemirror/mode/markdown.min.js"></script>
     <script src="/static/libs/codemirror/mode/yaml.min.js"></script>
     <script src="/static/libs/codemirror/mode/yaml-frontmatter.min.js"></script>
-    
+
     <!-- Lucide Icons Local -->
     <script src="/static/libs/lucide/lucide.min.js"></script>
-    
+
     <style>
         :root {
             --bg-color: #282a36;
@@ -215,10 +216,9 @@ async def editor_index():
             --accent-color: #6272a4;
             --text-color: #f8f8f2;
         }
-        body, html { margin: 0; height: 100%; overflow: hidden; background: var(--bg-color); color: var(--text-color); font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
-        
+        body, html { margin: 0; height: 100%; overflow: hidden; background: var(--bg-color); color: var(--text-color); font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; touch-action: pan-x pan-y; }
+
         #app { display: flex; flex-direction: column; height: 100%; }
-        
         #toolbar { height: var(--toolbar-height); background: #191a21; display: flex; align-items: center; padding: 0 10px; border-bottom: 1px solid #44475a; justify-content: space-between; flex-shrink: 0; }
         
         .btn-group { display: flex; align-items: center; gap: 5px; }
