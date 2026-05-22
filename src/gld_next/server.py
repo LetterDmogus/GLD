@@ -4,7 +4,8 @@ import os
 import traceback
 import yaml
 from fastapi import FastAPI, Request, HTTPException, UploadFile, File
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.exception_handlers import http_exception_handler
+from fastapi.responses import HTMLResponse, JSONResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from jinja2 import Environment, FileSystemLoader
@@ -15,9 +16,16 @@ from .renderer import PDFRenderer
 
 app = FastAPI()
 PROJECT_DIR: Path = Path(".")
+STATIC_DIR: Path = Path(__file__).parent / "static"
+
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
+    # Don't handle HTTPExceptions, let FastAPI handle them
+    if isinstance(exc, StarletteHTTPException):
+        return await http_exception_handler(request, exc)
+    
     print(traceback.format_exc())
     return JSONResponse(
         status_code=500,
@@ -54,27 +62,59 @@ async def dashboard():
     <html>
     <head>
         <title>Glide Dashboard</title>
+        <script src="/static/libs/lucide/lucide.min.js"></script>
         <style>
             body { font-family: sans-serif; background: #191a21; color: #f8f8f2; padding: 40px; }
             .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 30px; }
-            .project-card { background: #282a36; padding: 20px; border-radius: 8px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; }
-            .project-actions { display: flex; gap: 10px; }
-            button { background: #50fa7b; color: #282a36; border: none; padding: 8px 16px; border-radius: 4px; cursor: pointer; font-weight: bold; }
+            .project-card { background: #282a36; padding: 20px; border-radius: 8px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; border: 1px solid #44475a; }
+            .project-card:hover { border-color: #6272a4; }
+            .project-actions { display: flex; gap: 10px; align-items: center; }
+            button { background: #50fa7b; color: #282a36; border: none; padding: 8px 16px; border-radius: 4px; cursor: pointer; font-weight: bold; display: flex; align-items: center; gap: 8px; font-size: 13px; }
             button:hover { background: #8be9fd; }
-            button.secondary { background: #6272a4; color: #f8f8f2; }
+            button.secondary { background: #44475a; color: #f8f8f2; }
+            button.danger { background: #ff5555; color: white; padding: 8px; }
+            button i, .project-card i { width: 14px; height: 14px; }
             #import-input { display: none; }
         </style>
     </head>
     <body>
       <div class="header">
           <h1>Glide Projects</h1>
-          <div>
+          <div class="project-actions">
+              <button onclick="createNewProject()"><i data-lucide="plus"></i> Create Project</button>
               <input type="file" id="import-input" accept=".gld" onchange="importProject(this)">
-              <button onclick="document.getElementById('import-input').click()">Import .gld</button>
+              <button class="secondary" onclick="document.getElementById('import-input').click()"><i data-lucide="upload"></i> Import .gld</button>
           </div>
       </div>
       <div id="project-list">Loading...</div>
       <script>
+        function createNewProject() {
+            const name = prompt("Enter new project name:");
+            if (!name) return;
+            
+            fetch('/api/dashboard/create', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name })
+            })
+            .then(r => r.json())
+            .then(data => {
+                if (data.status === 'ok') loadProjects();
+                else alert(data.detail || "Error creating project");
+            });
+        }
+
+        function deleteProject(name) {
+            if (!confirm(`Are you sure you want to delete "${name}"? This action cannot be undone.`)) return;
+            
+            fetch('/api/dashboard/delete/' + name, { method: 'DELETE' })
+            .then(r => r.json())
+            .then(data => {
+                if (data.status === 'ok') loadProjects();
+                else alert(data.detail || "Error deleting project");
+            });
+        }
+
         function openProject(name) {
             fetch('/api/dashboard/open/' + name, { method: 'POST' })
                 .then(r => r.json())
@@ -123,17 +163,23 @@ async def dashboard():
                 const list = document.getElementById('project-list');
                 list.innerHTML = data.projects.map(p => `
                     <div class="project-card">
-                        <span>${p.type === 'folder' ? '📁' : '📄'} ${p.name}</span>
+                        <div style="display: flex; align-items: center; gap: 12px;">
+                            <i data-lucide="${p.type === 'folder' ? 'folder' : 'file-text'}"></i>
+                            <span>${p.name}</span>
+                        </div>
                         <div class="project-actions">
-                            ${p.type === 'folder' ? `<button class="secondary" onclick="exportProject('${p.name}')">Export .gld</button>` : ''}
-                            <button onclick="openProject('${p.name}')">Open</button>
+                            ${p.type === 'folder' ? `<button class="secondary" onclick="exportProject('${p.name}')"><i data-lucide="package"></i> Export</button>` : ''}
+                            <button class="secondary" onclick="openProject('${p.name}')"><i data-lucide="external-link"></i> Open</button>
+                            <button class="danger" onclick="deleteProject('${p.name}')"><i data-lucide="trash-2"></i></button>
                         </div>
                     </div>
                 `).join('');
+                lucide.createIcons();
               });
         }
 
         loadProjects();
+        lucide.createIcons();
       </script>
     </body>
     </html>
@@ -149,14 +195,17 @@ async def editor_index():
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>GLD Next - IDE</title>
-    <!-- CodeMirror -->
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/codemirror.min.css">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/theme/dracula.min.css">
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/codemirror.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/mode/markdown/markdown.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/mode/yaml/yaml.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/mode/yaml-frontmatter/yaml-frontmatter.min.js"></script>
+    <title>GLIDE NEXT - IDE</title>
+    <!-- CodeMirror Local -->
+    <link rel="stylesheet" href="/static/libs/codemirror/codemirror.min.css">
+    <link rel="stylesheet" href="/static/libs/codemirror/theme/dracula.min.css">
+    <script src="/static/libs/codemirror/codemirror.min.js"></script>
+    <script src="/static/libs/codemirror/mode/markdown.min.js"></script>
+    <script src="/static/libs/codemirror/mode/yaml.min.js"></script>
+    <script src="/static/libs/codemirror/mode/yaml-frontmatter.min.js"></script>
+    
+    <!-- Lucide Icons Local -->
+    <script src="/static/libs/lucide/lucide.min.js"></script>
     
     <style>
         :root {
@@ -170,19 +219,64 @@ async def editor_index():
         
         #app { display: flex; flex-direction: column; height: 100%; }
         
-        #toolbar { height: var(--toolbar-height); background: #191a21; display: flex; align-items: center; padding: 0 20px; border-bottom: 1px solid #44475a; justify-content: space-between; flex-shrink: 0; }
+        #toolbar { height: var(--toolbar-height); background: #191a21; display: flex; align-items: center; padding: 0 10px; border-bottom: 1px solid #44475a; justify-content: space-between; flex-shrink: 0; }
+        
+        .btn-group { display: flex; align-items: center; gap: 5px; }
+        
+        .btn { 
+            background: transparent; 
+            color: #ccc; 
+            border: none; 
+            padding: 8px; 
+            cursor: pointer; 
+            border-radius: 4px; 
+            font-size: 13px; 
+            display: flex; 
+            align-items: center; 
+            justify-content: center;
+            transition: all 0.2s;
+        }
+        .btn:hover { background: #333; color: white; }
+        .btn i { width: 14px; height: 14px; stroke-width: 2.5px; }
+        
+        .btn-primary { color: #50fa7b; }
+        .btn-primary:hover { background: #50fa7b; color: #282a36; }
+        
+        /* Overlay to fix resizing over iframe */
+        #resize-overlay {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 9999;
+            cursor: col-resize;
+        }
+        
+        .logo { font-weight: bold; color: #ff79c6; cursor: pointer; margin-left: 10px; font-size: 14px; letter-spacing: 1px; }
+        .logo span { color: #f1fa8c; }
+        
         #main { display: flex; flex: 1; overflow: hidden; width: 100%; }
         
         /* Resizer Bars */
         .resizer {
-            width: 4px;
+            width: 12px;
+            margin: 0 -4px;
             cursor: col-resize;
+            background: transparent;
+            flex-shrink: 0;
+            z-index: 20;
+            position: relative;
+        }
+        .resizer::after {
+            content: "";
+            position: absolute;
+            top: 0; left: 4px; width: 4px; height: 100%;
             background: #191a21;
             transition: background 0.2s;
-            flex-shrink: 0;
-            z-index: 10;
         }
-        .resizer:hover, .resizer.dragging {
+        .resizer:hover::after, .resizer.dragging::after {
             background: #8be9fd;
         }
 
@@ -192,7 +286,6 @@ async def editor_index():
         .scroll-area { flex: 1; overflow-y: auto; }
         .file-list { flex: 1; overflow-y: auto; }
         .file-item { padding: 8px 15px; cursor: pointer; border-left: 3px solid transparent; font-size: 13px; display: flex; align-items: center; }
-        .file-item:hover { background: #44475a; }
         .file-item.active { background: #44475a; border-left-color: #8be9fd; }
         
         #editor-pane { width: 35%; display: flex; flex-direction: column; position: relative; flex-shrink: 0; }
@@ -200,12 +293,6 @@ async def editor_index():
         
         #preview-pane { flex: 1; background: #525659; position: relative; overflow: hidden; min-width: 200px; }
         #preview-iframe { width: 100%; height: 100%; border: none; }
-        
-        .btn { background: #44475a; color: white; border: none; padding: 6px 12px; cursor: pointer; border-radius: 4px; font-size: 13px; margin-left: 8px; }
-        .btn:hover { background: #6272a4; }
-        .btn-primary { background: #50fa7b; color: #282a36; font-weight: bold; }
-        
-        .image-gallery { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; padding: 10px; }
         .image-thumb { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 4px; cursor: pointer; border: 2px solid transparent; }
         .image-thumb:hover { border-color: #8be9fd; }
         
@@ -229,18 +316,18 @@ async def editor_index():
     </div>
     <div id="app">
         <div id="toolbar">
-            <div style="display: flex; align-items: center;">
-                <button class="btn" style="margin-right: 15px; background: #44475a;" onclick="window.location.href='/'">⬅ Back</button>
-                <button class="btn" style="margin-right: 15px;" onclick="toggleSidebar()">☰</button>
-                <div style="font-weight: bold; color: #ff79c6; cursor: pointer" onclick="location.reload()">GLD <span style="color: #f1fa8c;">NEXT</span></div>
+            <div class="btn-group">
+                <button class="btn" onclick="window.location.href='/'" title="Back to Dashboard"><i data-lucide="arrow-left"></i></button>
+                <button class="btn" onclick="toggleSidebar()" title="Toggle Sidebar"><i data-lucide="panel-left"></i></button>
+                <div class="logo" onclick="location.reload()">GLIDE <span>NEXT</span></div>
             </div>
-            <div>
-                <span id="save-status" style="font-size: 12px; margin-right: 10px; color: #6272a4;"></span>
-                <button class="btn" style="background: #bd93f9; color: #282a36; font-weight: bold;" onclick="openHelp()">❓ Help</button>
-                <button class="btn" style="background: #ffb86c; color: #282a36; font-weight: bold;" onclick="openShortcuts()">⌨️ Shortcuts</button>
-                <button class="btn" style="background: #8be9fd; color: #282a36; font-weight: bold;" onclick="openThemeRef()">🎨 Theme Guide</button>
-                <button class="btn" onclick="createNewSection()">+ New Section</button>
-                <button class="btn btn-primary" onclick="buildPDF()">Build PDF</button>
+            <div class="btn-group">
+                <span id="save-status" style="font-size: 11px; margin-right: 10px; color: #6272a4;"></span>
+                <button class="btn" onclick="openHelp()" title="Documentation"><i data-lucide="help-circle"></i></button>
+                <button class="btn" onclick="openShortcuts()" title="Keyboard Shortcuts"><i data-lucide="keyboard"></i></button>
+                <button class="btn" onclick="openThemeRef()" title="Theming Guide"><i data-lucide="palette"></i></button>
+                <button class="btn" onclick="createNewSection()" title="New Section"><i data-lucide="plus-square"></i></button>
+                <button class="btn btn-primary" onclick="buildPDF()" title="Build PDF Document"><i data-lucide="rocket"></i></button>
             </div>
         </div>
         <div id="main">
@@ -299,30 +386,37 @@ async def editor_index():
         let saveTimeout;
 
         window.onload = () => {
-            const sidebarHidden = localStorage.getItem('sidebarHidden') === 'true';
+            const sidebarHidden = (window.localStorage && localStorage.getItem('sidebarHidden')) === 'true';
             if (sidebarHidden) {
-                document.getElementById('sidebar').style.display = 'none';
-                document.getElementById('resizer-left').style.display = 'none';
+                const sidebar = document.getElementById('sidebar');
+                const resizer = document.getElementById('resizer-left');
+                if (sidebar) sidebar.style.display = 'none';
+                if (resizer) resizer.style.display = 'none';
             }
             initResizers();
-            editor = CodeMirror.fromTextArea(document.getElementById('editor'), {
-                mode: 'yaml-frontmatter',
-                theme: 'dracula',
-                lineNumbers: true,
-                lineWrapping: true,
-                extraKeys: {
-                    "Enter": "newlineAndIndentContinueMarkdownList",
-                    "Ctrl-B": (cm) => { toggleFormat(cm, '**'); },
-                    "Ctrl-I": (cm) => { toggleFormat(cm, '*'); },
-                    "Ctrl-L": (cm) => { toggleList(cm); },
-                    "Ctrl-G": (cm) => { wrapTag(cm, 'span'); },
-                    "Ctrl-1": (cm) => { setHeader(cm, 1); },
-                    "Ctrl-2": (cm) => { setHeader(cm, 2); },
-                    "Ctrl-3": (cm) => { setHeader(cm, 3); },
-                    "Ctrl-S": (cm) => { saveFile(); return false; },
-                    "Ctrl-Shift-B": (cm) => { buildPDF(); return false; }
-                }
-            });
+            try {
+                editor = CodeMirror.fromTextArea(document.getElementById('editor'), {
+                    mode: 'yaml-frontmatter',
+                    theme: 'dracula',
+                    lineNumbers: true,
+                    lineWrapping: true,
+                    extraKeys: {
+                        "Enter": "newlineAndIndentContinueMarkdownList",
+                        "Ctrl-B": (cm) => { toggleFormat(cm, '**'); },
+                        "Ctrl-I": (cm) => { toggleFormat(cm, '*'); },
+                        "Ctrl-L": (cm) => { toggleList(cm); },
+                        "Ctrl-G": (cm) => { wrapTag(cm, 'span'); },
+                        "Ctrl-1": (cm) => { setHeader(cm, 1); },
+                        "Ctrl-2": (cm) => { setHeader(cm, 2); },
+                        "Ctrl-3": (cm) => { setHeader(cm, 3); },
+                        "Ctrl-S": (cm) => { saveFile(); return false; },
+                        "Ctrl-Shift-B": (cm) => { buildPDF(); return false; }
+                    }
+                });
+            } catch (e) {
+                console.error("Glide: CodeMirror failed to initialize", e);
+                alert("Editor failed to load. Please refresh the page.");
+            }
 
             // Global Shortcuts
             window.addEventListener('keydown', (e) => {
@@ -355,6 +449,8 @@ async def editor_index():
                     saveTimeout = setTimeout(saveFile, 1000);
                 }
             });
+
+            lucide.createIcons();
         };
 
         function toggleSidebar() {
@@ -365,11 +461,11 @@ async def editor_index():
             if (isHidden) {
                 sidebar.style.display = 'flex';
                 resizer.style.display = 'block';
-                localStorage.setItem('sidebarHidden', 'false');
+                if (window.localStorage) localStorage.setItem('sidebarHidden', 'false');
             } else {
                 sidebar.style.display = 'none';
                 resizer.style.display = 'none';
-                localStorage.setItem('sidebarHidden', 'true');
+                if (window.localStorage) localStorage.setItem('sidebarHidden', 'true');
             }
         }
 
@@ -378,12 +474,24 @@ async def editor_index():
             const rightResizer = document.getElementById('resizer-right');
             const sidebar = document.getElementById('sidebar');
             const editorPane = document.getElementById('editor-pane');
+            const overlay = document.getElementById('resize-overlay');
 
             let isDraggingLeft = false;
             let isDraggingRight = false;
 
-            leftResizer.addEventListener('mousedown', (e) => { isDraggingLeft = true; leftResizer.classList.add('dragging'); });
-            rightResizer.addEventListener('mousedown', (e) => { isDraggingRight = true; rightResizer.classList.add('dragging'); });
+            leftResizer.addEventListener('mousedown', (e) => { 
+                isDraggingLeft = true; 
+                overlay.style.display = 'block';
+                leftResizer.classList.add('dragging'); 
+                e.preventDefault();
+            });
+            
+            rightResizer.addEventListener('mousedown', (e) => { 
+                isDraggingRight = true; 
+                overlay.style.display = 'block';
+                rightResizer.classList.add('dragging'); 
+                e.preventDefault();
+            });
 
             document.addEventListener('mousemove', (e) => {
                 if (isDraggingLeft) {
@@ -403,10 +511,14 @@ async def editor_index():
             });
 
             document.addEventListener('mouseup', () => {
-                isDraggingLeft = false;
-                isDraggingRight = false;
-                leftResizer.classList.remove('dragging');
-                rightResizer.classList.remove('dragging');
+                if (isDraggingLeft || isDraggingRight) {
+                    isDraggingLeft = false;
+                    isDraggingRight = false;
+                    overlay.style.display = 'none';
+                    leftResizer.classList.remove('dragging');
+                    rightResizer.classList.remove('dragging');
+                    if (editor) editor.refresh();
+                }
             });
         }
 
@@ -457,9 +569,15 @@ async def editor_index():
         }
 
         async function loadFiles() {
+            console.log("Glide: Starting loadFiles...");
             try {
                 const res = await fetch('/api/files');
+                if (!res.ok) {
+                    console.error("Glide: /api/files returned error", res.status);
+                    return;
+                }
                 const data = await res.json();
+                console.log("Glide: File data received", data);
                 
                 const cfgList = document.getElementById('config-list');
                 cfgList.innerHTML = data.configs.map(f => `
@@ -476,10 +594,13 @@ async def editor_index():
                 `).join('');
                 
                 if (!activeFile && data.sections.length > 0) {
+                    console.log("Glide: Auto-selecting first file", data.sections[0]);
                     selectFile(data.sections[0]);
+                } else if (data.sections.length === 0) {
+                    console.warn("Glide: Project has no sections.");
                 }
             } catch (e) {
-                console.error("Failed to load files", e);
+                console.error("Glide: loadFiles fetch error", e);
             }
         }
 
@@ -720,25 +841,57 @@ async def editor_index():
         }
 
         async function buildPDF() {
-            const btn = event.target;
-            const originalText = btn.innerText;
-            btn.innerText = 'Building...';
+            const btn = document.querySelector('button[title="Build PDF Document"]');
+            const originalText = btn.innerHTML;
+            btn.innerHTML = '<span>Building...</span>';
             btn.disabled = true;
             
             try {
-                const res = await fetch('/api/build', { method: 'POST' });
+                let outputPath = null;
+                
+                // Check if running in pywebview to use native Save As dialog
+                if (window.pywebview && window.pywebview.api && window.pywebview.api.save_as_dialog) {
+                    console.log("Glide: Calling native save_as_dialog...");
+                    const result = await window.pywebview.api.save_as_dialog();
+                    console.log("Glide: Native dialog returned:", result, "Type:", typeof result);
+                    
+                    if (!result) {
+                        console.log("Glide: User cancelled save dialog.");
+                        btn.innerHTML = originalText;
+                        btn.disabled = false;
+                        lucide.createIcons();
+                        return;
+                    }
+                    
+                    // pywebview might return a tuple/list represented as an array in JS
+                    if (Array.isArray(result) && result.length > 0) {
+                        outputPath = String(result[0]);
+                    } else {
+                        outputPath = String(result);
+                    }
+                    console.log("Glide: Final resolved outputPath:", outputPath);
+                }
+                
+                console.log("Glide: Sending build request with path:", outputPath);
+                const res = await fetch('/api/build', { 
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ output_path: outputPath })
+                });
                 const data = await res.json();
                 
                 if (res.ok) {
-                    alert('PDF Generated: ' + data.path);
+                    alert('Success! PDF generated at:\n' + data.path);
                 } else {
                     throw new Error(data.detail || 'Build failed');
                 }
             } catch (e) {
                 alert('Build Error: ' + e.message);
+                console.error("Glide: Build failed:", e);
             } finally {
-                btn.innerText = originalText;
+                btn.innerHTML = originalText;
                 btn.disabled = false;
+                lucide.createIcons();
             }
         }
 
@@ -817,7 +970,8 @@ async def shutdown_event():
 
 @app.post("/api/dashboard/open/{name}")
 async def open_project(name: str):
-    projects_dir = Path("projects")
+    base_dir = Path(__file__).parent.parent.parent.resolve()
+    projects_dir = base_dir / "projects"
     # Sanitize name to prevent path traversal
     safe_name = Path(name).name
     project_path = projects_dir / safe_name
@@ -830,7 +984,7 @@ async def open_project(name: str):
     
     if project_path.is_dir():
         # Folder-First: Use the directory directly
-        init_app(project_path)
+        set_project_dir(project_path)
         return {"status": "ok", "redirect": "/editor"}
     elif project_path.suffix == ".gld":
         # Support legacy .gld files by unpacking to a temporary directory
@@ -838,7 +992,7 @@ async def open_project(name: str):
         OPEN_TEMP_DIRS.append(temp_dir)
         try:
             unpack_project(project_path, temp_dir)
-            init_app(temp_dir)
+            set_project_dir(temp_dir)
             return {"status": "ok", "redirect": "/editor"}
         except Exception as e:
             raise HTTPException(status_code=500, detail=f"Failed to unpack project: {str(e)}")
@@ -848,9 +1002,12 @@ async def open_project(name: str):
 @app.get("/api/dashboard/projects")
 async def list_dashboard_projects():
     # List both .gld files and folders in 'projects/'
-    projects_dir = Path("projects")
+    # Use absolute path to avoid ambiguity in desktop environments
+    base_dir = Path(__file__).parent.parent.parent.resolve()
+    projects_dir = base_dir / "projects"
     projects_dir.mkdir(exist_ok=True)
     
+    print(f"Glide API: Listing projects in {projects_dir}")
     project_list = []
     
     # Check for .gld files
@@ -910,6 +1067,55 @@ async def import_project(file: UploadFile = File(...)):
     finally:
         if tmp_path.exists():
             tmp_path.unlink()
+
+@app.post("/api/dashboard/create")
+async def create_project(body: dict):
+    name = body.get("name")
+    if not name:
+        raise HTTPException(status_code=400, detail="Project name is required")
+    
+    # Sanitize name
+    safe_name = Path(name).name
+    base_dir = Path(__file__).parent.parent.parent.resolve()
+    projects_dir = base_dir / "projects"
+    target_dir = projects_dir / safe_name
+    
+    if target_dir.exists():
+        raise HTTPException(status_code=400, detail="Project already exists")
+    
+    # Initialize standard structure
+    target_dir.mkdir(parents=True)
+    (target_dir / "sections").mkdir()
+    (target_dir / "images").mkdir()
+    
+    # Create sample config
+    with open(target_dir / "config.yaml", "w") as f:
+        f.write(f"title: \"{name}\"\nauthor: \"Author\"\n")
+        
+    # Create sample section
+    with open(target_dir / "sections" / "01-pendahuluan.md", "w") as f:
+        f.write("# Introduction\n\nWelcome to your new Glide project.")
+        
+    return {"status": "ok", "name": safe_name}
+
+@app.delete("/api/dashboard/delete/{name}")
+async def delete_project(name: str):
+    base_dir = Path(__file__).parent.parent.parent.resolve()
+    projects_dir = base_dir / "projects"
+    safe_name = Path(name).name
+    target_path = projects_dir / safe_name
+    
+    if not target_path.exists():
+        raise HTTPException(status_code=404, detail="Project not found")
+    
+    try:
+        if target_path.is_dir():
+            shutil.rmtree(target_path)
+        else:
+            target_path.unlink()
+        return {"status": "ok"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to delete project: {str(e)}")
 
 @app.get("/api/files")
 async def list_files():
@@ -994,18 +1200,61 @@ async def save_file(filename: str, body: FileContent):
     path.write_text(body.content, encoding="utf-8")
     return {"status": "ok"}
 
+class BuildRequest(BaseModel):
+    output_path: Optional[str] = None
+
 @app.post("/api/build")
-async def build_api():
+async def build_api(request: Request):
+    try:
+        body = await request.json()
+    except:
+        body = {}
+        
+    print(f"Glide API: [BUILD] Request received. Body: {body}. Project: {PROJECT_DIR}")
     renderer = PDFRenderer()
-    output_name = "output.pdf"
-    renderer.render_project(PROJECT_DIR, PROJECT_DIR / output_name)
-    return {"status": "ok", "path": output_name}
+    
+    # Determine the target output path
+    output_path_str = body.get("output_path")
+    
+    if output_path_str and output_path_str.strip():
+        # User selected a path via Native Dialog
+        output_path = Path(output_path_str).absolute()
+        print(f"Glide API: [BUILD] Using user-selected path: {output_path}")
+    else:
+        # Default fallback to project folder
+        output_path = (PROJECT_DIR / "output.pdf").absolute()
+        print(f"Glide API: [BUILD] Falling back to default path: {output_path}")
+        
+    try:
+        # Ensure parent directory exists
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        
+        print(f"Glide API: [BUILD] Starting WeasyPrint render to: {output_path}")
+        renderer.render_project(PROJECT_DIR, output_path)
+        
+        if output_path.exists():
+            print(f"Glide API: [BUILD] SUCCESS. File size: {output_path.stat().st_size} bytes")
+            return {"status": "ok", "path": str(output_path)}
+        else:
+            raise Exception("File was not created after rendering")
+            
+    except Exception as e:
+        print(f"Glide API: [BUILD] CRITICAL ERROR: {str(e)}")
+        print(traceback.format_exc())
+        raise HTTPException(status_code=500, detail=f"PDF Build Failed: {str(e)}")
 
 @app.get("/preview", response_class=HTMLResponse)
 async def preview():
-    project = Project(PROJECT_DIR)
-    env = get_template_env()
-    return project.render_full_html(env, is_preview=True)
+    try:
+        # Use absolute path for PROJECT_DIR to avoid any resolution issues
+        absolute_project_dir = PROJECT_DIR.resolve()
+        project = Project(absolute_project_dir)
+        env = get_template_env()
+        return project.render_full_html(env, is_preview=True)
+    except Exception as e:
+        print(f"Glide API Error: Preview rendering failed: {str(e)}")
+        print(traceback.format_exc())
+        raise HTTPException(status_code=500, detail=str(e))
 
 @app.get("/api/help")
 async def get_help():
@@ -1054,18 +1303,37 @@ async def upload_image(file: UploadFile = File(...)):
         
     return {"status": "ok", "filename": file.filename}
 
-def init_app(project_dir: Path):
+def set_project_dir(project_dir: Path):
     global PROJECT_DIR
-    PROJECT_DIR = project_dir.resolve()
+    PROJECT_DIR = Path(project_dir).resolve()
+    print(f"Glide: Project directory switched to {PROJECT_DIR}")
+
+@app.get("/images/{filename:path}")
+async def serve_image(filename: str):
+    # Force search ONLY inside the project's images folder
+    path = (PROJECT_DIR / "images" / filename).resolve()
     
-    # Mount project-specific static files
-    images_dir = PROJECT_DIR / "images"
-    if images_dir.exists():
-        app.mount("/images", StaticFiles(directory=str(images_dir)), name="images")
+    # Security: Ensure the resolved path is still inside the project dir
+    if not str(path).startswith(str(PROJECT_DIR.resolve())):
+        print(f"Glide API: Security Block - Attempted to access outside project: {path}")
+        raise HTTPException(status_code=403)
         
-    app.mount("/assets", StaticFiles(directory=str(PROJECT_DIR)), name="assets")
+    print(f"Glide API: Serving image from {path}")
+    if not path.exists():
+        print(f"Glide API: Image NOT FOUND at {path}")
+        raise HTTPException(status_code=404)
+    return FileResponse(str(path))
+
+@app.get("/assets/{path:path}")
+async def serve_asset(path: str):
+    full_path = (PROJECT_DIR / path).resolve()
+    print(f"Glide API: Serving asset {path} from {full_path}")
+    if not full_path.exists():
+        print(f"Glide API: Asset NOT FOUND at {full_path}")
+        raise HTTPException(status_code=404)
+    return FileResponse(str(full_path))
 
 def start_server(project_dir: Path):
-    init_app(project_dir)
+    set_project_dir(project_dir)
     print(f"GLD Next IDE starting at http://localhost:8000")
     uvicorn.run(app, host="0.0.0.0", port=8000)

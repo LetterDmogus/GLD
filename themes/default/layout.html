@@ -200,6 +200,25 @@
             font-style: italic;
         }
         
+        /* Tables */
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: var(--p-spacing);
+            font-size: 11pt;
+        }
+        th, td {
+            border: 1px solid #000;
+            padding: 6pt 8pt;
+            text-align: left;
+            vertical-align: top;
+        }
+        th {
+            background-color: #f2f2f2;
+            font-weight: bold;
+            text-align: center;
+        }
+        
         /* Table of Contents (TOC) */
         .toc h1 { text-align: center; text-transform: uppercase; margin-bottom: 20pt; }
         .toc ul { list-style: none; padding-left: 0; }
@@ -325,9 +344,27 @@
                 </div>
             {% endset %}
 
+            {# Prepare TOF HTML #}
+            {% set tof_html %}
+                <div class="toc">
+                    <ul>
+                        {% for item in tof_data %}
+                        <li class="toc-h2">
+                            <a href="#{{ item.id }}">
+                                <span class="toc-text">{{ item.label }}: {{ item.caption }}</span>
+                                <span class="toc-leader"></span>
+                                <span class="page-num" href="#{{ item.id }}"></span>
+                            </a>
+                        </li>
+                        {% endfor %}
+                    </ul>
+                </div>
+            {% endset %}
+
             {# Render content with replacements #}
             {{ section.content_html 
                 | replace("[[TOC]]", toc_html) 
+                | replace("[[TOF]]", tof_html) 
                 | replace("[[BIBLIOGRAPHY]]", bibliography_html) 
                 | safe 
             }}

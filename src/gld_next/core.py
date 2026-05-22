@@ -96,9 +96,10 @@ class Project:
             
             self._fig_count += 1
             label = f"Gambar {chapter_num}.{self._fig_count}" if chapter_num else f"Gambar {self._fig_count}"
+            fig_id = f"fig-{chapter_num}-{self._fig_count}" if chapter_num else f"fig-{self._fig_count}"
             
             return f"""
-<div class="figure-container">
+<div class="figure-container" id="{fig_id}">
     <img src="{src}" alt="{caption}">
     <div class="figure-caption"><strong>{label}</strong>: {caption}</div>
 </div>
@@ -245,9 +246,25 @@ class Project:
                 })
         return toc
 
+    def _extract_tof_data(self, sections: List[Section]) -> List[Dict[str, Any]]:
+        import re
+        tof = []
+        for s in sections:
+            # Find all figures
+            # <div class="figure-container" id="...">...<strong>Label</strong>: Caption</div>
+            figures = re.findall(r'<div class="figure-container" id="(.*?)">.*?<strong>(.*?)</strong>:\s*(.*?)</div>', s.content_html, re.DOTALL)
+            for fig_id, label, caption in figures:
+                tof.append({
+                    'id': fig_id,
+                    'label': label,
+                    'caption': caption.strip()
+                })
+        return tof
+
     def render_full_html(self, template_env, is_preview=False) -> str:
         sections = self.get_sections()
         toc_data = self._extract_toc_data(sections)
+        tof_data = self._extract_tof_data(sections)
         bib_html = self._generate_bibliography_html()
         
         # In Theme Engine, layout.html is always the entry point for a theme
@@ -256,6 +273,7 @@ class Project:
             config=self.config,
             sections=sections,
             toc_data=toc_data,
+            tof_data=tof_data,
             bibliography_html=bib_html,
             project_dir=self.project_dir.as_posix(),
             is_preview=is_preview
