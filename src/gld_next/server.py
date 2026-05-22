@@ -48,7 +48,28 @@ def get_template_env(theme_name: str = "default"):
     return Environment(loader=FileSystemLoader(str(theme_path)))
 
 @app.get("/", response_class=HTMLResponse)
-async def index():
+async def dashboard():
+    return """
+<!DOCTYPE html>
+<html>
+<head><title>Glide Dashboard</title></head>
+<body>
+  <h1>Glide Projects</h1>
+  <div id="project-list">Loading...</div>
+  <script>
+    fetch('/api/dashboard/projects')
+      .then(r => r.json())
+      .then(data => {
+        const list = document.getElementById('project-list');
+        list.innerHTML = data.projects.map(p => `<div>📄 ${p.name}</div>`).join('');
+      });
+  </script>
+</body>
+</html>
+"""
+
+@app.get("/editor", response_class=HTMLResponse)
+async def editor_index():
     return r"""
 <!DOCTYPE html>
 <html lang="en">
