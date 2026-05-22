@@ -12,5 +12,5 @@ def test_dashboard_route():
 def test_editor_route():
     response = client.get("/editor")
     assert response.status_code == 200
-    assert "GLD Next - IDE" in response.text
+    assert "GLIDE NEXT - IDE" in response.text
     assert "editor" in response.text
