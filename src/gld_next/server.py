@@ -56,13 +56,23 @@ async def dashboard():
         <title>Glide Dashboard</title>
         <style>
             body { font-family: sans-serif; background: #191a21; color: #f8f8f2; padding: 40px; }
+            .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 30px; }
             .project-card { background: #282a36; padding: 20px; border-radius: 8px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; }
+            .project-actions { display: flex; gap: 10px; }
             button { background: #50fa7b; color: #282a36; border: none; padding: 8px 16px; border-radius: 4px; cursor: pointer; font-weight: bold; }
             button:hover { background: #8be9fd; }
+            button.secondary { background: #6272a4; color: #f8f8f2; }
+            #import-input { display: none; }
         </style>
     </head>
     <body>
-      <h1>Glide Projects</h1>
+      <div class="header">
+          <h1>Glide Projects</h1>
+          <div>
+              <input type="file" id="import-input" accept=".gld" onchange="importProject(this)">
+              <button onclick="document.getElementById('import-input').click()">Import .gld</button>
+          </div>
+      </div>
       <div id="project-list">Loading...</div>
       <script>
         function openProject(name) {
@@ -74,17 +84,56 @@ async def dashboard():
                 });
         }
 
-        fetch('/api/dashboard/projects')
-          .then(r => r.json())
-          .then(data => {
-            const list = document.getElementById('project-list');
-            list.innerHTML = data.projects.map(p => `
-                <div class="project-card">
-                    <span>📄 ${p.name}</span>
-                    <button onclick="openProject('${p.name}')">Open</button>
-                </div>
-            `).join('');
-          });
+        function exportProject(name) {
+            fetch('/api/dashboard/export/' + name, { method: 'POST' })
+                .then(r => r.json())
+                .then(data => {
+                    if (data.status === 'ok') {
+                        alert('Project exported to: ' + data.path);
+                        loadProjects();
+                    } else {
+                        alert(data.detail || "Error exporting project");
+                    }
+                });
+        }
+
+        function importProject(input) {
+            if (!input.files || input.files.length === 0) return;
+            const file = input.files[0];
+            const formData = new FormData();
+            formData.append('file', file);
+
+            fetch('/api/dashboard/import', { method: 'POST', body: formData })
+                .then(r => r.json())
+                .then(data => {
+                    if (data.status === 'ok') {
+                        alert('Project imported: ' + data.name);
+                        loadProjects();
+                    } else {
+                        alert(data.detail || "Error importing project");
+                    }
+                    input.value = '';
+                });
+        }
+
+        function loadProjects() {
+            fetch('/api/dashboard/projects')
+              .then(r => r.json())
+              .then(data => {
+                const list = document.getElementById('project-list');
+                list.innerHTML = data.projects.map(p => `
+                    <div class="project-card">
+                        <span>${p.type === 'folder' ? '📁' : '📄'} ${p.name}</span>
+                        <div class="project-actions">
+                            ${p.type === 'folder' ? `<button class="secondary" onclick="exportProject('${p.name}')">Export .gld</button>` : ''}
+                            <button onclick="openProject('${p.name}')">Open</button>
+                        </div>
+                    </div>
+                `).join('');
+              });
+        }
+
+        loadProjects();
       </script>
     </body>
     </html>
@@ -746,7 +795,7 @@ async def editor_index():
 
 import tempfile
 import shutil
-from .package import unpack_project
+from .package import unpack_project, pack_project
 
 # Track temporary directories for cleanup to avoid leaks
 OPEN_TEMP_DIRS: list[Path] = []
@@ -812,6 +861,51 @@ async def list_dashboard_projects():
             project_list.append({"name": d.name, "type": "folder", "path": str(d)})
             
     return {"projects": project_list}
+
+@app.post("/api/dashboard/export/{name}")
+async def export_project(name: str):
+    projects_dir = Path("projects")
+    project_path = projects_dir / name
+
+    if not project_path.exists():
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    if not project_path.is_dir():
+        raise HTTPException(status_code=400, detail="Only folders can be exported to .gld")
+
+    target_gld_path = projects_dir / f"{name}.gld"
+    pack_project(project_path, target_gld_path)
+
+    return {"status": "ok", "path": str(target_gld_path)}
+
+@app.post("/api/dashboard/import")
+async def import_project(file: UploadFile = File(...)):
+    if not file.filename.endswith(".gld"):
+        raise HTTPException(status_code=400, detail="Only .gld files are supported")
+
+    projects_dir = Path("projects")
+    projects_dir.mkdir(exist_ok=True)
+
+    # Use a temp file for the uploaded .gld
+    with tempfile.NamedTemporaryFile(suffix=".gld", delete=False) as tmp:
+        tmp.write(await file.read())
+        tmp_path = Path(tmp.name)
+
+    try:
+        project_name = Path(file.filename).stem
+        target_dir = projects_dir / project_name
+        
+        # If directory exists, find a unique name
+        counter = 1
+        while target_dir.exists():
+            target_dir = projects_dir / f"{project_name}_{counter}"
+            counter += 1
+
+        unpack_project(tmp_path, target_dir)
+        return {"status": "ok", "name": target_dir.name}
+    finally:
+        if tmp_path.exists():
+            tmp_path.unlink()
 
 @app.get("/api/files")
 async def list_files():
