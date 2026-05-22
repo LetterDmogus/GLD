@@ -745,7 +745,26 @@ async def editor_index():
     """
 
 import tempfile
+import shutil
 from .package import unpack_project
+
+# Track temporary directories for cleanup to avoid leaks
+OPEN_TEMP_DIRS: list[Path] = []
+
+def cleanup_temp_dirs():
+    """Remove all registered temporary project directories."""
+    global OPEN_TEMP_DIRS
+    for d in OPEN_TEMP_DIRS:
+        if d.exists():
+            try:
+                shutil.rmtree(d)
+            except Exception:
+                pass
+    OPEN_TEMP_DIRS.clear()
+
+@app.on_event("shutdown")
+async def shutdown_event():
+    cleanup_temp_dirs()
 
 @app.post("/api/dashboard/open/{name}")
 async def open_project(name: str):
@@ -755,19 +774,25 @@ async def open_project(name: str):
     if not project_path.exists():
         raise HTTPException(status_code=404, detail="Project not found")
         
+    # Clean up previous temp projects before opening a new one
+    cleanup_temp_dirs()
+    
     if project_path.is_dir():
-        # Open folder directly (Advanced mode)
+        # Folder-First: Use the directory directly
         init_app(project_path)
         return {"status": "ok", "redirect": "/editor"}
-    else:
-        # It's a .gld file, unpack to temporary directory
+    elif project_path.suffix == ".gld":
+        # Support legacy .gld files by unpacking to a temporary directory
         temp_dir = Path(tempfile.mkdtemp(prefix="glide_proj_"))
+        OPEN_TEMP_DIRS.append(temp_dir)
         try:
             unpack_project(project_path, temp_dir)
             init_app(temp_dir)
             return {"status": "ok", "redirect": "/editor"}
         except Exception as e:
             raise HTTPException(status_code=500, detail=f"Failed to unpack project: {str(e)}")
+    else:
+        raise HTTPException(status_code=400, detail="Unsupported project format")
 
 @app.get("/api/dashboard/projects")
 async def list_dashboard_projects():
