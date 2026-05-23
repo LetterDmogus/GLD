@@ -230,6 +230,19 @@ class Project:
         html += '</ul></div>'
         return html
 
+    def _generate_toc_html(self, data: List[Dict[str, Any]]) -> str:
+        if not data: return ""
+        html = '<div class="toc"><ul>'
+        for item in data:
+            html += f'<li class="toc-h{item["level"]}">'
+            html += f'<a href="#{item["id"]}">'
+            html += f'<span class="toc-text">{item["text"]}</span>'
+            html += '<span class="toc-leader"></span>'
+            html += f'<span class="page-num" href="#{item["id"]}"></span>'
+            html += '</a></li>'
+        html += '</ul></div>'
+        return html
+
     def _extract_toc_data(self, sections: List[Section]) -> List[Dict[str, Any]]:
         import re
         toc = []
@@ -262,17 +275,71 @@ class Project:
         return tof
 
     def render_full_html(self, template_env, is_preview=False) -> str:
+        import re
         sections = self.get_sections()
         toc_data = self._extract_toc_data(sections)
         tof_data = self._extract_tof_data(sections)
         bib_html = self._generate_bibliography_html()
         
+        # TOC Attribute Parsing
+        toc_html = ""
+        toc_tag_found = False
+        
+        for s in sections:
+            match = re.search(r'\[\[TOC\s*(.*?)\s*\]\]', s.content_html)
+            if match:
+                toc_tag_found = True
+                attrs_raw = match.group(1)
+                
+                exclude = []
+                replace = {}
+                
+                # exclude="Header1, Header2"
+                exc_match = re.search(r'exclude="([^"]*)"', attrs_raw)
+                if exc_match:
+                    exclude = [x.strip().lower() for x in exc_match.group(1).split(',')]
+                
+                # replace="Old:New|A:B"
+                rep_match = re.search(r'replace="([^"]*)"', attrs_raw)
+                if rep_match:
+                    pairs = rep_match.group(1).split('|')
+                    for pair in pairs:
+                        if ':' in pair:
+                            k, v = pair.split(':', 1)
+                            replace[k.strip().lower()] = v.strip()
+                
+                filtered_toc = []
+                for item in toc_data:
+                    item_text_lower = item['text'].lower()
+                    if item_text_lower in exclude:
+                        continue
+                    
+                    new_item = item.copy()
+                    if item_text_lower in replace:
+                        new_item['text'] = replace[item_text_lower]
+                    
+                    filtered_toc.append(new_item)
+                
+                toc_html = self._generate_toc_html(filtered_toc)
+                # Replace the tag in the content_html
+                s.content_html = s.content_html.replace(match.group(0), toc_html)
+                # We don't break, in case there are multiple (though rare)
+                # But we only need toc_html for the template variable once.
+                # Actually, if we have multiple TOCs with different filters, 
+                # toc_html template variable will be the LAST one.
+                # But we are also replacing IN-PLACE in s.content_html.
+                # The template usually has a fallback for toc_html.
+
+        if not toc_tag_found:
+            toc_html = self._generate_toc_html(toc_data)
+
         # In Theme Engine, layout.html is always the entry point for a theme
         template = template_env.get_template("layout.html")
         return template.render(
             config=self.config,
             sections=sections,
             toc_data=toc_data,
+            toc_html=toc_html,
             tof_data=tof_data,
             bibliography_html=bib_html,
             project_dir=self.project_dir.as_posix(),
