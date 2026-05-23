@@ -2,8 +2,6 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import yaml
-import frontmatter
-import mistune
 from typing import Any, Dict, List, Optional
 from dataclasses import dataclass
 
@@ -56,6 +54,7 @@ class Section:
 
 class Project:
     def __init__(self, project_dir: str | Path):
+        import mistune
         self.project_dir = Path(project_dir).resolve()
         self.config = Config.load(self.project_dir)
         self.markdown = mistune.create_markdown(
@@ -135,6 +134,7 @@ class Project:
         return content
 
     def get_sections(self) -> List[Section]:
+        import frontmatter
         sections_dir = self.project_dir / "sections"
         if not sections_dir.exists():
             sections_dir.mkdir(parents=True, exist_ok=True)

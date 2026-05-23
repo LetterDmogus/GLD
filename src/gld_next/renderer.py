@@ -1,7 +1,5 @@
 from __future__ import annotations
 from pathlib import Path
-from weasyprint import HTML
-from jinja2 import Environment, FileSystemLoader
 from .core import Project
 
 class PDFRenderer:
@@ -9,6 +7,9 @@ class PDFRenderer:
         self.themes_dir = Path(themes_dir).resolve()
         
     def render_project(self, project_dir: str | Path, output_path: str | Path):
+        from weasyprint import HTML
+        from jinja2 import Environment, FileSystemLoader
+        
         project = Project(project_dir)
         
         # Load theme-specific environment
