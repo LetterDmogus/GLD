@@ -327,23 +327,6 @@
             <div class="run-footer-empty"></div>
             {% endif %}
 
-            {# Prepare TOC HTML #}
-            {% set toc_html %}
-                <div class="toc">
-                    <ul>
-                        {% for item in toc_data %}
-                        <li class="toc-h{{ item.level }}">
-                            <a href="#{{ item.id }}">
-                                <span class="toc-text">{{ item.text }}</span>
-                                <span class="toc-leader"></span>
-                                <span class="page-num" href="#{{ item.id }}"></span>
-                            </a>
-                        </li>
-                        {% endfor %}
-                    </ul>
-                </div>
-            {% endset %}
-
             {# Prepare TOF HTML #}
             {% set tof_html %}
                 <div class="toc">

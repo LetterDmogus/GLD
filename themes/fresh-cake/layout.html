@@ -310,23 +310,6 @@
                     --first-line-indent: {{ section.metadata.get('first_line_indent', config.first_line_indent) }};
                     --list-indent: {{ section.metadata.get('list_indent', config.list_indent) }};">
             
-            {# Prepare TOC HTML #}
-            {% set toc_html %}
-                <div class="toc">
-                    <ul>
-                        {% for item in toc_data %}
-                        <li class="toc-h{{ item.level }}">
-                            <a href="#{{ item.id }}">
-                                <span class="toc-text">{{ item.text }}</span>
-                                <span class="toc-leader"></span>
-                                <span class="page-num" href="#{{ item.id }}"></span>
-                            </a>
-                        </li>
-                        {% endfor %}
-                    </ul>
-                </div>
-            {% endset %}
-
             {# Render content with replacements #}
             {{ section.content_html 
                 | replace("[[TOC]]", toc_html) 
