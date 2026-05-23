@@ -311,6 +311,32 @@ async def editor_index():
         
         .status-bar { height: 25px; background: #191a21; font-size: 11px; display: flex; align-items: center; padding: 0 10px; color: #6272a4; flex-shrink: 0; }
         
+        #tab-bar {
+            height: 35px;
+            background: #252526;
+            display: flex;
+            overflow-x: auto;
+            border-bottom: 1px solid #1e1e1e;
+        }
+        .tab {
+            padding: 0 10px;
+            height: 100%;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 12px;
+            color: #969696;
+            background: #2d2d2d;
+            border-right: 1px solid #1e1e1e;
+            cursor: pointer;
+            white-space: nowrap;
+            user-select: none;
+        }
+        .tab.active { background: #1e1e1e; color: #fff; }
+        .tab.preview .tab-title { font-style: italic; }
+        .tab .close-tab { width: 12px; height: 12px; opacity: 0; }
+        .tab:hover .close-tab { opacity: 1; }
+
         input, textarea { outline: none; }
 
         /* Modal Styles */
@@ -365,6 +391,7 @@ async def editor_index():
             <div class="resizer" id="resizer-left"></div>
 
             <div id="editor-pane">
+                <div id="tab-bar"></div>
                 <div id="bib-form-container" style="display: none; padding: 20px; overflow-y: auto; height: 100%; background: #282a36;">
                     <h3>Add/Edit Citation</h3>
                     <div style="display: grid; gap: 10px;">
@@ -399,10 +426,71 @@ async def editor_index():
                 this.tabs = []; // { path, isPreview, isModified }
                 this.activeTab = null;
             }
+
             openTab(path, isPreview = true) {
-                selectFile(path);
+                let tab = this.tabs.find(t => t.path === path);
+                if (!tab) {
+                    if (isPreview) {
+                        // Replace existing preview tab if any
+                        const prevIdx = this.tabs.findIndex(t => t.isPreview);
+                        if (prevIdx !== -1) this.tabs.splice(prevIdx, 1);
+                    }
+                    tab = { path, isPreview, isModified: false };
+                    this.tabs.push(tab);
+                } else if (!isPreview) {
+                    tab.isPreview = false;
+                }
+                this.activeTab = tab;
+                this.renderTabs();
+                this.loadFile(path);
             }
-            closeTab(path) { /* ... */ }
+
+            makePermanent(path) {
+                let tab = this.tabs.find(t => t.path === path);
+                if (tab) {
+                    tab.isPreview = false;
+                    this.renderTabs();
+                }
+            }
+
+            closeTab(path) {
+                const idx = this.tabs.findIndex(t => t.path === path);
+                if (idx !== -1) {
+                    const closedTab = this.tabs[idx];
+                    this.tabs.splice(idx, 1);
+                    if (this.activeTab === closedTab) {
+                        if (this.tabs.length > 0) {
+                            const nextTab = this.tabs[Math.max(0, idx - 1)];
+                            this.openTab(nextTab.path, nextTab.isPreview);
+                        } else {
+                            this.activeTab = null;
+                            activeFile = null;
+                            document.getElementById('active-filename').innerText = 'None';
+                            editor.setValue('');
+                            document.querySelectorAll('.file-item').forEach(el => el.classList.remove('active'));
+                        }
+                    }
+                    this.renderTabs();
+                }
+            }
+
+            renderTabs() {
+                const container = document.getElementById('tab-bar');
+                container.innerHTML = this.tabs.map(t => `
+                    <div class="tab ${t === this.activeTab ? 'active' : ''} ${t.isPreview ? 'preview' : ''}" 
+                         onclick="tabManager.openTab('${t.path}', false)" 
+                         ondblclick="tabManager.makePermanent('${t.path}')">
+                        <span class="tab-title">${t.path.split('/').pop()}</span>
+                        <i data-lucide="x" class="close-tab" onclick="event.stopPropagation(); tabManager.closeTab('${t.path}')"></i>
+                    </div>
+                `).join('');
+                lucide.createIcons();
+            }
+
+            loadFile(path) {
+                loadFile(path);
+            }
+
             saveActive() { /* ... */ }
         }
 
@@ -455,6 +543,7 @@ async def editor_index():
                     return wrapper;
                 } else {
                     div.onclick = () => window.tabManager.openTab(item.path);
+                    div.ondblclick = () => window.tabManager.openTab(item.path, false);
                     return div;
                 }
             }
@@ -669,21 +758,21 @@ async def editor_index():
                 
                 const cfgList = document.getElementById('config-list');
                 cfgList.innerHTML = data.configs.map(f => `
-                    <div class="file-item ${f === activeFile ? 'active' : ''}" onclick="selectFile('${f}')">
+                    <div class="file-item ${f === activeFile ? 'active' : ''}" onclick="loadFile('${f}')">
                         ⚙️ ${f}
                     </div>
                 `).join('');
 
                 const list = document.getElementById('file-list');
                 list.innerHTML = data.sections.map(f => `
-                    <div class="file-item ${f === activeFile ? 'active' : ''}" onclick="selectFile('${f}')">
+                    <div class="file-item ${f === activeFile ? 'active' : ''}" onclick="loadFile('${f}')">
                         📄 ${f}
                     </div>
                 `).join('');
                 
                 if (!activeFile && data.sections.length > 0) {
                     console.log("Glide: Auto-selecting first file", data.sections[0]);
-                    selectFile(data.sections[0]);
+                    loadFile(data.sections[0]);
                 } else if (data.sections.length === 0) {
                     console.warn("Glide: Project has no sections.");
                 }
@@ -764,7 +853,7 @@ async def editor_index():
             }
         }
 
-        async function selectFile(filename) {
+        async function loadFile(filename) {
             activeFile = filename;
             document.getElementById('active-filename').innerText = filename;
             
@@ -921,7 +1010,7 @@ async def editor_index():
                         throw new Error(data.detail || "Failed to create section");
                     }
                     await loadFiles();
-                    selectFile(name);
+                    loadFile(name);
                 } catch (e) {
                     alert("Error: " + e.message);
                 }
