@@ -114,8 +114,11 @@ async def dashboard():
 
         async function exportProject(name) {
             let targetPath = null;
-            if (window.pywebview && window.pywebview.api && window.pywebview.api.save_as_dialog) {
-                targetPath = await window.pywebview.api.save_as_dialog("Export Project", [('GLD files (*.gld)', '*.gld')], name + '.gld');
+            console.log("Glide Dashboard: Exporting project:", name);
+            if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.save_as_dialog === 'function') {
+                console.log("Glide Dashboard: Pywebview API found, opening dialog...");
+                targetPath = await window.pywebview.api.save_as_dialog("Export Project", ["GLD files (*.gld)", "All files (*.*)"], name + '.gld');
+                console.log("Glide Dashboard: Dialog result:", targetPath);
                 if (!targetPath) return; // User cancelled
             }
             
@@ -378,6 +381,35 @@ async def editor_index():
     </div>
 
     <script>
+        class TabManager {
+            constructor() {
+                this.tabs = []; // { path, isPreview, isModified }
+                this.activeTab = null;
+            }
+            openTab(path, isPreview = true) { /* ... */ }
+            closeTab(path) { /* ... */ }
+            saveActive() { /* ... */ }
+        }
+
+        class TreeManager {
+            constructor(containerId) {
+                this.container = document.getElementById(containerId);
+                this.expandedFolders = new Set(JSON.parse(localStorage.getItem('expandedFolders') || '[]'));
+            }
+            async load() {
+                const res = await fetch('/api/dashboard/tree');
+                const data = await res.json();
+                this.render(data);
+            }
+            render(data) { /* ... */ }
+            toggleFolder(path) {
+                if (this.expandedFolders.has(path)) this.expandedFolders.delete(path);
+                else this.expandedFolders.add(path);
+                localStorage.setItem('expandedFolders', JSON.stringify([...this.expandedFolders]));
+                this.load();
+            }
+        }
+
         let editor;
         let activeFile = null;
         let saveTimeout;
