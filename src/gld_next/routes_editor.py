@@ -10,6 +10,7 @@ from jinja2 import Environment, FileSystemLoader
 from .core import Project
 from .renderer import PDFRenderer
 from . import utils_server
+from .routes_dashboard import get_projects_dir
 
 router = APIRouter()
 
@@ -82,35 +83,17 @@ async def add_bib_entry(entry: BibEntry):
         
     return {"status": "ok"}
 
-@router.get("/api/file/{filename}")
-async def get_file(filename: str):
-    if filename == "config.yaml":
-        path = utils_server.PROJECT_DIR / "config.yaml"
-    elif filename == "bibliography.yaml":
-        path = utils_server.PROJECT_DIR / "bibliography.yaml"
-    elif filename == "cover.md":
-        path = utils_server.PROJECT_DIR / "cover.md"
-    else:
-        path = utils_server.PROJECT_DIR / "sections" / filename
-        
+@router.get("/api/file/{filepath:path}")
+async def get_file_by_path(filepath: str):
+    path = get_projects_dir() / filepath
     if not path.exists():
-        if filename == "bibliography.yaml":
-            return {"content": ""}
-        raise HTTPException(status_code=404, detail="File not found")
-        
+        raise HTTPException(status_code=404)
     return {"content": path.read_text(encoding="utf-8")}
 
-@router.post("/api/file/{filename}")
-async def save_file(filename: str, body: FileContent):
-    if filename == "config.yaml":
-        path = utils_server.PROJECT_DIR / "config.yaml"
-    elif filename == "bibliography.yaml":
-        path = utils_server.PROJECT_DIR / "bibliography.yaml"
-    elif filename == "cover.md":
-        path = utils_server.PROJECT_DIR / "cover.md"
-    else:
-        path = utils_server.PROJECT_DIR / "sections" / filename
-        path.parent.mkdir(parents=True, exist_ok=True)
+@router.post("/api/file/{filepath:path}")
+async def save_file_by_path(filepath: str, body: FileContent):
+    path = get_projects_dir() / filepath
+    path.parent.mkdir(parents=True, exist_ok=True)
         
     # Atomic write to prevent file corruption during auto-saves
     temp_path = path.with_suffix(path.suffix + '.tmp')

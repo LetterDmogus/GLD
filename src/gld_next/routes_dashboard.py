@@ -169,3 +169,21 @@ async def delete_project(name: str):
         return {"status": "ok", "message": f"Moved to trash: {trash_path.name}"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to move to trash: {str(e)}")
+
+@router.get("/tree")
+async def get_file_tree():
+    def build_tree(path: Path):
+        name = path.name
+        if path.is_dir():
+            return {
+                "name": name,
+                "type": "folder",
+                "path": str(path.relative_to(get_projects_dir())),
+                "children": sorted([build_tree(p) for p in path.iterdir()], key=lambda x: (x["type"] != "folder", x["name"]))
+            }
+        return {
+            "name": name,
+            "type": "file",
+            "path": str(path.relative_to(get_projects_dir()))
+        }
+    return build_tree(get_projects_dir())
