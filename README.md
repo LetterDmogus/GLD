@@ -1,6 +1,7 @@
-# GLD (Generator Laporan Dokumen) - Next Generation
+# GLD (Generative Layout Document) - Next Generation
+## GLIDE (Generative Layout IDE)
 
-GLD Next adalah framework pembuatan dokumen berbasis Markdown yang modular, terinspirasi dari Slidev. Proyek ini beralih dari DOCX ke PDF menggunakan HTML/CSS (WeasyPrint) untuk fleksibilitas layout yang maksimal.
+GLD Next (Generative Layout Document) adalah framework pembuatan dokumen berbasis Markdown yang modular, terinspirasi dari Slidev. Proyek ini beralih dari DOCX ke PDF menggunakan HTML/CSS (WeasyPrint) untuk fleksibilitas layout yang maksimal. Dikembangkan menggunakan **GLIDE** (Generative Layout IDE) untuk pengalaman penulisan dokumen yang modern.
 
 ## Fitur Utama
 - **Modular Markdown:** Setiap bab/section adalah file `.md` terpisah.

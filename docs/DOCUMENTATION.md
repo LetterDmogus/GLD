@@ -1,6 +1,7 @@
-# Panduan Lengkap GLD Next (Generator Laporan Dokumen)
+# Panduan Lengkap GLD Next (Generative Layout Document)
+## GLIDE (Generative Layout IDE)
 
-GLD Next adalah framework pembuatan dokumen berbasis Markdown yang dirancang untuk kecepatan, estetika, dan kepatuhan terhadap standar laporan formal (khususnya standar Indonesia).
+GLD Next (Generative Layout Document) adalah framework pembuatan dokumen berbasis Markdown yang dirancang untuk kecepatan, estetika, dan kepatuhan terhadap standar laporan formal (khususnya standar Indonesia). Aplikasi pengembangannya menggunakan **GLIDE** (Generative Layout IDE).
 
 ## 1. Struktur Proyek
 Proyek GLD Next terdiri dari:

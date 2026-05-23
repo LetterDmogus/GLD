@@ -1,11 +1,11 @@
-# Design Spec: Glide (General Language Document) Desktop
+# Design Spec: Glide (Generative Layout IDE) Desktop
 
 **Date:** 2026-05-22  
 **Status:** Approved (Conceptual)  
 **Rebranding:** GLD Next -> **Glide**
 
 ## 1. Goal
-Membangun aplikasi desktop bernama **Glide** yang menyediakan antarmuka pengelola proyek (Dashboard) dan editor dokumen berbasis Markdown. Mendukung format file tunggal `.gld` untuk kemudahan berbagi aset.
+Membangun aplikasi desktop bernama **Glide** (Generative Layout IDE) yang menyediakan antarmuka pengelola proyek (Dashboard) dan editor dokumen berbasis Markdown (**Generative Layout Document**). Mendukung format file tunggal `.gld` untuk kemudahan berbagi aset.
 
 ## 2. Architecture
 ### 2.1 Hybrid WebView

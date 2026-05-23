@@ -6,6 +6,7 @@ from typing import Optional
 from pydantic import BaseModel
 from fastapi import APIRouter, HTTPException, UploadFile, File
 from .package import unpack_project
+from . import utils_server
 from .utils_server import set_project_dir, OPEN_TEMP_DIRS, cleanup_temp_dirs
 
 router = APIRouter(prefix="/api/dashboard")
@@ -178,32 +179,39 @@ async def rename_item(body: dict):
     if not old_rel_path or not new_rel_path:
         raise HTTPException(status_code=400, detail="old_path and new_path are required")
         
-    projects_dir = get_projects_dir()
-    old_path = (projects_dir / old_rel_path).resolve()
-    new_path = (projects_dir / new_rel_path).resolve()
+    base_dir = utils_server.PROJECT_DIR.resolve()
+    old_path = (base_dir / old_rel_path).resolve()
+    new_path = (base_dir / new_rel_path).resolve()
     
-    # Security: Ensure paths are within projects_dir
-    if not str(old_path).startswith(str(projects_dir)) or not str(new_path).startswith(str(projects_dir)):
+    # Security: Ensure paths are within base_dir
+    if not str(old_path).startswith(str(base_dir)) or not str(new_path).startswith(str(base_dir)):
         raise HTTPException(status_code=403, detail="Path traversal not allowed")
 
     if not old_path.exists():
-        raise HTTPException(status_code=404, detail="Item not found")
+        raise HTTPException(status_code=404, detail=f"Item not found: {old_rel_path}")
     
     if new_path.exists():
-        raise HTTPException(status_code=400, detail="Target already exists")
+        raise HTTPException(status_code=400, detail=f"Target already exists: {new_rel_path}")
 
-    old_path.rename(new_path)
-    return {"status": "ok"}
+    try:
+        old_path.rename(new_path)
+        return {"status": "ok"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 @router.delete("/delete-item")
 async def delete_item(path: str):
-    projects_dir = get_projects_dir()
-    trash_dir = projects_dir / ".trash"
+    base_dir = utils_server.PROJECT_DIR.resolve()
+    trash_dir = base_dir / ".trash" # Use project-specific trash or global? User asked for projects/.trash
+    # Actually, for project-level files, maybe keep trash in project root? 
+    # Spec said projects/.trash. Let's use that for project-level delete.
+    # For file-level delete, let's use the project's own .trash folder for simplicity.
+    
     trash_dir.mkdir(exist_ok=True)
     
-    target_path = (projects_dir / path).resolve()
+    target_path = (base_dir / path).resolve()
     
-    if not str(target_path).startswith(str(projects_dir)):
+    if not str(target_path).startswith(str(base_dir)):
         raise HTTPException(status_code=403, detail="Path traversal not allowed")
 
     if not target_path.exists():
@@ -221,10 +229,10 @@ async def delete_item(path: str):
 
 @router.post("/upload-item")
 async def upload_item(target_path: str, file: UploadFile = File(...)):
-    projects_dir = get_projects_dir()
-    dest_dir = (projects_dir / target_path).resolve()
+    base_dir = utils_server.PROJECT_DIR.resolve()
+    dest_dir = (base_dir / target_path).resolve()
     
-    if not str(dest_dir).startswith(str(projects_dir)):
+    if not str(dest_dir).startswith(str(base_dir)):
         raise HTTPException(status_code=403, detail="Path traversal not allowed")
 
     if not dest_dir.exists() or not dest_dir.is_dir():
@@ -245,38 +253,51 @@ async def create_item(body: dict):
     if not name:
         raise HTTPException(status_code=400, detail="Name is required")
         
-    projects_dir = get_projects_dir()
-    parent_path = (projects_dir / parent_rel_path).resolve()
+    base_dir = utils_server.PROJECT_DIR.resolve()
+    parent_path = (base_dir / parent_rel_path).resolve()
     new_path = (parent_path / name).resolve()
     
-    # Security: Ensure path is within projects_dir
-    if not str(new_path).startswith(str(projects_dir)):
+    # Security: Ensure path is within base_dir
+    if not str(new_path).startswith(str(base_dir)):
         raise HTTPException(status_code=403, detail="Path traversal not allowed")
 
     if new_path.exists():
         raise HTTPException(status_code=400, detail="Item already exists")
 
-    if is_folder:
-        new_path.mkdir(parents=True)
-    else:
-        new_path.touch()
-        
-    return {"status": "ok"}
+    try:
+        if is_folder:
+            new_path.mkdir(parents=True)
+        else:
+            new_path.touch()
+        return {"status": "ok"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 @router.get("/tree")
-async def get_file_tree():
-    def build_tree(path: Path):
-        name = path.name
-        if path.is_dir():
-            return {
-                "name": name,
-                "type": "folder",
-                "path": str(path.relative_to(get_projects_dir())),
-                "children": sorted([build_tree(p) for p in path.iterdir()], key=lambda x: (x["type"] != "folder", x["name"]))
-            }
-        return {
-            "name": name,
-            "type": "file",
-            "path": str(path.relative_to(get_projects_dir()))
-        }
-    return build_tree(get_projects_dir())
+async def get_file_tree(rel_path: str = ""):
+    base = utils_server.PROJECT_DIR.resolve()
+    target = (base / rel_path).resolve()
+    
+    # Security: Ensure target is inside base
+    if not str(target).startswith(str(base)):
+         raise HTTPException(status_code=403)
+         
+    if not target.exists():
+        raise HTTPException(status_code=404)
+
+    children = []
+    if target.is_dir():
+        for p in target.iterdir():
+            if p.name.startswith('.'): continue
+            children.append({
+                "name": p.name,
+                "type": "folder" if p.is_dir() else "file",
+                "path": str(p.relative_to(base))
+            })
+    
+    return {
+        "name": target.name or "root",
+        "type": "folder",
+        "path": rel_path,
+        "children": sorted(children, key=lambda x: (x["type"] != "folder", x["name"]))
+    }

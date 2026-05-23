@@ -85,14 +85,21 @@ async def add_bib_entry(entry: BibEntry):
 
 @router.get("/api/file/{filepath:path}")
 async def get_file_by_path(filepath: str):
-    path = get_projects_dir() / filepath
+    path = (utils_server.PROJECT_DIR / filepath).resolve()
+    # Security: Ensure path is within PROJECT_DIR
+    if not str(path).startswith(str(utils_server.PROJECT_DIR.resolve())):
+        raise HTTPException(status_code=403, detail="Path traversal not allowed")
     if not path.exists():
         raise HTTPException(status_code=404)
     return {"content": path.read_text(encoding="utf-8")}
 
 @router.post("/api/file/{filepath:path}")
 async def save_file_by_path(filepath: str, body: FileContent):
-    path = get_projects_dir() / filepath
+    path = (utils_server.PROJECT_DIR / filepath).resolve()
+    # Security
+    if not str(path).startswith(str(utils_server.PROJECT_DIR.resolve())):
+        raise HTTPException(status_code=403, detail="Path traversal not allowed")
+        
     path.parent.mkdir(parents=True, exist_ok=True)
         
     # Atomic write to prevent file corruption during auto-saves
@@ -223,7 +230,7 @@ async def serve_image(filename: str):
         raise HTTPException(status_code=404)
     return FileResponse(str(path))
 
-@router.get("/assets/{path:path}")
+@router.get("/api/assets/{path:path}")
 async def serve_asset(path: str):
     full_path = (utils_server.PROJECT_DIR / path).resolve()
     print(f"Glide API: Serving asset {path} from {full_path}")

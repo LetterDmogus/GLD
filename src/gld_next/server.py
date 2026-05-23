@@ -296,8 +296,9 @@ async def editor_index():
             user-select: none;
         }
         .tree-item:hover { background: #2a2d2e; color: #fff; }
-        .tree-item i { width: 14px; height: 14px; flex-shrink: 0; }
+        .tree-item i { width: 12px; height: 12px; flex-shrink: 0; }
         .tree-item i[data-lucide="chevron-right"], .tree-item i[data-lucide="chevron-down"] { color: #888; }
+        .tree-item.active { background: #37373d; color: #fff; border-left: 2px solid #8be9fd; }
         .file-item { padding: 8px 15px; cursor: pointer; border-left: 3px solid transparent; font-size: 13px; display: flex; align-items: center; }
         .file-item.active { background: #44475a; border-left-color: #8be9fd; }
         
@@ -378,6 +379,10 @@ async def editor_index():
         .tab .close-tab { width: 12px; height: 12px; opacity: 0; }
         .tab:hover .close-tab { opacity: 1; }
 
+        .btn-icon { padding: 4px; border-radius: 4px; color: #6272a4; }
+        .btn-icon:hover { color: #8be9fd; background: #2d2d2d; }
+        .btn-icon i { width: 12px !important; height: 12px !important; }
+
         input, textarea { outline: none; }
 
         /* Context Menu Styles */
@@ -393,16 +398,16 @@ async def editor_index():
             min-width: 150px;
         }
         .menu-item {
-            padding: 8px 15px;
+            padding: 6px 12px;
             cursor: pointer;
             display: flex;
             align-items: center;
-            gap: 10px;
-            font-size: 13px;
+            gap: 8px;
+            font-size: 12px;
             color: #ccc;
         }
         .menu-item:hover { background: #44475a; color: #fff; }
-        .menu-item i { width: 14px; height: 14px; }
+        .menu-item i { width: 12px; height: 12px; }
 
         /* Modal Styles */
         #help-modal { display: none; position: fixed; z-index: 1000; left: 0; top: 0; width: 100%; height: 100%; background-color: rgba(0,0,0,0.7); }
@@ -418,6 +423,7 @@ async def editor_index():
             <div id="help-content" class="help-body"></div>
         </div>
     </div>
+    <div id="resize-overlay"></div>
     <div id="app">
         <div id="toolbar">
             <div class="btn-group">
@@ -436,7 +442,13 @@ async def editor_index():
         </div>
         <div id="main">
             <div id="sidebar">
-                <div class="section-title">Explorer</div>
+                <div class="section-title" style="display: flex; justify-content: space-between; align-items: center;">
+                    <span>Explorer</span>
+                    <div style="display: flex; gap: 2px;">
+                        <button class="btn btn-icon" onclick="window.treeManager.createItem('', false)" title="New File"><i data-lucide="file-plus"></i></button>
+                        <button class="btn btn-icon" onclick="window.treeManager.createItem('', true)" title="New Folder"><i data-lucide="folder-plus"></i></button>
+                    </div>
+                </div>
                 <div class="file-list scroll-area" id="file-list"></div>
                 <input type="file" id="context-upload-input" style="display: none">
             </div>
@@ -578,22 +590,56 @@ async def editor_index():
         class TreeManager {
             constructor(containerId) {
                 this.container = document.getElementById(containerId);
-                this.expandedFolders = new Set(JSON.parse(localStorage.getItem('expandedFolders') || '[]'));
+                this.cache = {}; // path -> children
+                this.rootData = null;
+                let expanded = [];
+                try {
+                    if (window.localStorage) {
+                        expanded = JSON.parse(localStorage.getItem('expandedFolders') || '[]');
+                    }
+                } catch (e) { console.warn("TreeManager: localStorage access failed", e); }
+                this.expandedFolders = new Set(expanded);
             }
             async load() {
-                const res = await fetch('/api/dashboard/tree');
-                const data = await res.json();
-                this.render(data);
+                console.log("TreeManager: Loading...");
+                try {
+                    const res = await fetch('/api/dashboard/tree');
+                    if (!res.ok) throw new Error("Tree API returned " + res.status);
+                    this.rootData = await res.json();
+                    
+                    // Initial load: fetch all expanded folders in parallel
+                    const expandedPaths = [...this.expandedFolders];
+                    await Promise.all(expandedPaths.map(path => this.fetchFolder(path)));
+                    
+                    this.render();
+                } catch (e) {
+                    console.error("TreeManager: Load failed", e);
+                    this.container.innerHTML = `<div style="padding: 20px; color: #ff5555; font-size: 11px;">Failed to load tree: ${e.message}</div>`;
+                } finally {
+                    lucide.createIcons();
+                }
             }
-            render(data) {
+            async fetchFolder(path) {
+                if (!path) return;
+                try {
+                    const res = await fetch(`/api/dashboard/tree?rel_path=${encodeURIComponent(path)}`);
+                    const data = await res.json();
+                    this.cache[path] = data.children;
+                } catch (e) {
+                    console.error("Failed to fetch folder", path, e);
+                }
+            }
+            render() {
+                if (!this.rootData) return;
                 this.container.innerHTML = '';
-                this.container.appendChild(this.renderItem(data, 0));
+                this.container.appendChild(this.renderItem(this.rootData, 0));
                 lucide.createIcons();
             }
 
             renderItem(item, depth) {
                 const div = document.createElement('div');
                 div.className = 'tree-item';
+                div.setAttribute('data-path', item.path);
                 div.style.paddingLeft = (depth * 15) + 'px';
                 
                 const isFolder = item.type === 'folder';
@@ -626,14 +672,25 @@ async def editor_index():
                 if (isFolder) {
                     div.onclick = (e) => { e.stopPropagation(); this.toggleFolder(item.path); };
                     const childrenContainer = document.createElement('div');
-                    if (isExpanded) {
-                        item.children.forEach(child => {
-                            childrenContainer.appendChild(this.renderItem(child, depth + 1));
-                        });
-                    }
                     const wrapper = document.createElement('div');
                     wrapper.appendChild(div);
                     wrapper.appendChild(childrenContainer);
+
+                    if (isExpanded) {
+                        const children = item.path === "" ? item.children : this.cache[item.path];
+                        if (children) {
+                            children.forEach(child => {
+                                childrenContainer.appendChild(this.renderItem(child, depth + 1));
+                            });
+                        } else {
+                            const loading = document.createElement('div');
+                            loading.className = 'tree-item';
+                            loading.style.paddingLeft = ((depth + 1) * 15) + 'px';
+                            loading.style.opacity = '0.5';
+                            loading.innerHTML = '<i></i><span>Loading...</span>';
+                            childrenContainer.appendChild(loading);
+                        }
+                    }
                     return wrapper;
                 } else {
                     div.onclick = () => window.tabManager.openTab(item.path);
@@ -641,11 +698,22 @@ async def editor_index():
                     return div;
                 }
             }
-            toggleFolder(path) {
-                if (this.expandedFolders.has(path)) this.expandedFolders.delete(path);
-                else this.expandedFolders.add(path);
-                localStorage.setItem('expandedFolders', JSON.stringify([...this.expandedFolders]));
-                this.load();
+            async toggleFolder(path) {
+                if (this.expandedFolders.has(path)) {
+                    this.expandedFolders.delete(path);
+                } else {
+                    this.expandedFolders.add(path);
+                    if (!this.cache[path]) {
+                        this.render(); // Show loading state
+                        await this.fetchFolder(path);
+                    }
+                }
+                try {
+                    if (window.localStorage) {
+                        localStorage.setItem('expandedFolders', JSON.stringify([...this.expandedFolders]));
+                    }
+                } catch (e) {}
+                this.render();
             }
 
             async renameItem(path) {
@@ -658,16 +726,28 @@ async def editor_index():
                     body: JSON.stringify({ old_path: path, new_path: newPath })
                 });
                 if (res.ok) this.load();
-                else alert("Rename failed");
+                else {
+                    const data = await res.json();
+                    alert("Rename failed: " + (data.detail || "Unknown error"));
+                }
             }
 
             async deleteItem(path) {
-                if (!confirm(`Delete ${path}?`)) return;
+                if (!confirm(`Move ${path} to trash?`)) return;
                 const res = await fetch(`/api/dashboard/delete-item?path=${encodeURIComponent(path)}`, {
                     method: 'DELETE'
                 });
-                if (res.ok) this.load();
-                else alert("Delete failed");
+                if (res.ok) {
+                    if (activeFile === path) {
+                        activeFile = null;
+                        document.getElementById('active-filename').innerText = 'None';
+                        editor.setValue('');
+                    }
+                    this.load();
+                } else {
+                    const data = await res.json();
+                    alert("Delete failed: " + (data.detail || "Unknown error"));
+                }
             }
 
             async createItem(parentPath, isFolder) {
@@ -679,9 +759,12 @@ async def editor_index():
                     body: JSON.stringify({ parent_path: parentPath, name, is_folder: isFolder })
                 });
                 if (res.ok) {
-                    this.expandedFolders.add(parentPath);
+                    if (parentPath) this.expandedFolders.add(parentPath);
                     this.load();
-                } else alert("Creation failed");
+                } else {
+                    const data = await res.json();
+                    alert("Creation failed: " + (data.detail || "Unknown error"));
+                }
             }
 
             async uploadToFolder(path) {
@@ -716,15 +799,23 @@ async def editor_index():
         let saveTimeout;
 
         window.onload = () => {
-            const sidebarHidden = (window.localStorage && localStorage.getItem('sidebarHidden')) === 'true';
-            if (sidebarHidden) {
-                const sidebar = document.getElementById('sidebar');
-                const resizer = document.getElementById('resizer-left');
-                if (sidebar) sidebar.style.display = 'none';
-                if (resizer) resizer.style.display = 'none';
-            }
-            initResizers();
+            console.log("Glide IDE: Initializing...");
             try {
+                let sidebarHidden = false;
+                try {
+                    if (window.localStorage) {
+                        sidebarHidden = localStorage.getItem('sidebarHidden') === 'true';
+                    }
+                } catch (e) {}
+
+                if (sidebarHidden) {
+                    const sidebar = document.getElementById('sidebar');
+                    const resizer = document.getElementById('resizer-left');
+                    if (sidebar) sidebar.style.display = 'none';
+                    if (resizer) resizer.style.display = 'none';
+                }
+                initResizers();
+                
                 editor = CodeMirror.fromTextArea(document.getElementById('editor'), {
                     mode: 'yaml-frontmatter',
                     theme: 'dracula',
@@ -743,46 +834,47 @@ async def editor_index():
                         "Ctrl-Shift-B": (cm) => { buildPDF(); return false; }
                     }
                 });
-            } catch (e) {
-                console.error("Glide: CodeMirror failed to initialize", e);
-                alert("Editor failed to load. Please refresh the page.");
-            }
 
-            // Global Shortcuts
-            window.addEventListener('keydown', (e) => {
-                if ((e.ctrlKey || e.metaKey) && e.key === 's') {
-                    e.preventDefault();
-                    saveFile();
-                }
-                if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === 'B') {
-                    e.preventDefault();
-                    buildPDF();
-                }
-                if ((e.ctrlKey || e.metaKey) && e.key === 'h') {
-                    e.preventDefault();
-                    openHelp();
-                }
-            });
-
-            window.contextMenu = new ContextMenu();
-            window.tabManager = new TabManager();
-            window.treeManager = new TreeManager('file-list');
-            window.treeManager.load();
-
-            runValidation();
-
-            editor.on('change', () => {
-                if (activeFile) {
-                    if (window.tabManager.activeTab) {
-                        window.tabManager.activeTab.isModified = true;
-                        window.tabManager.renderTabs();
+                // Global Shortcuts
+                window.addEventListener('keydown', (e) => {
+                    if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+                        e.preventDefault();
+                        saveFile();
                     }
-                    clearTimeout(saveTimeout);
-                    document.getElementById('save-status').innerText = 'Typing...';
-                    saveTimeout = setTimeout(saveFile, 1000);
-                }
-            });
+                    if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === 'B') {
+                        e.preventDefault();
+                        buildPDF();
+                    }
+                    if ((e.ctrlKey || e.metaKey) && e.key === 'h') {
+                        e.preventDefault();
+                        openHelp();
+                    }
+                });
 
+                window.contextMenu = new ContextMenu();
+                window.tabManager = new TabManager();
+                window.treeManager = new TreeManager('file-list');
+                window.treeManager.load();
+
+                runValidation();
+
+                editor.on('change', () => {
+                    if (activeFile) {
+                        if (window.tabManager.activeTab) {
+                            window.tabManager.activeTab.isModified = true;
+                            window.tabManager.renderTabs();
+                        }
+                        clearTimeout(saveTimeout);
+                        document.getElementById('save-status').innerText = 'Typing...';
+                        saveTimeout = setTimeout(saveFile, 1000);
+                    }
+                });
+
+                console.log("Glide IDE: Initialized successfully");
+            } catch (e) {
+                console.error("Glide IDE: Initialization error", e);
+                alert("IDE failed to initialize: " + e.message);
+            }
             lucide.createIcons();
         };
 
@@ -901,62 +993,6 @@ async def editor_index():
             cm.replaceRange(prefix + cleaned, {line: cursor.line, ch: 0}, {line: cursor.line, ch: line.length});
         }
 
-        async function loadImages() {
-            try {
-                const res = await fetch('/api/images');
-                const images = await res.json();
-                const gallery = document.getElementById('image-gallery');
-                gallery.innerHTML = images.map(img => `
-                    <div style="position: relative">
-                        <img src="/images/${img}" class="image-thumb" title="${img}" 
-                             onclick="copyFigureTag('${img}')">
-                        <div style="font-size: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center;">${img}</div>
-                    </div>
-                `).join('');
-            } catch (e) {
-                console.error("Failed to load images", e);
-            }
-        }
-
-        function copyFigureTag(filename) {
-            const tag = `::: figure\nsrc: images/${filename}\ncaption: Deskripsi Gambar\n:::`;
-            navigator.clipboard.writeText(tag);
-            document.getElementById('save-status').innerText = 'Copied Figure Block!';
-            setTimeout(() => document.getElementById('save-status').innerText = '', 2000);
-        }
-
-        function copyToClipboard(text) {
-            navigator.clipboard.writeText(text);
-            document.getElementById('save-status').innerText = 'Copied Markdown Tag!';
-            setTimeout(() => document.getElementById('save-status').innerText = '', 2000);
-        }
-
-        async function uploadImage(input) {
-            if (!input.files || input.files.length === 0) return;
-            
-            const file = input.files[0];
-            const formData = new FormData();
-            formData.append('file', file);
-
-            document.getElementById('save-status').innerText = 'Uploading...';
-            try {
-                const res = await fetch('/api/upload-image', {
-                    method: 'POST',
-                    body: formData
-                });
-                if (res.ok) {
-                    document.getElementById('save-status').innerText = 'Uploaded';
-                    loadImages();
-                    runValidation();
-                } else {
-                    const data = await res.json();
-                    alert("Upload failed: " + data.detail);
-                }
-            } catch (e) {
-                alert("Upload error");
-            }
-        }
-
         async function runValidation() {
             const indicator = document.getElementById('health-indicator');
             try {
@@ -966,7 +1002,6 @@ async def editor_index():
                     indicator.innerHTML = '🛡️ Project Health: <span style="color: #50fa7b">Perfect</span>';
                 } else {
                     indicator.innerHTML = `🛡️ Project Health: <span style="color: #ff5555">${data.errors.length} Issues</span>`;
-                    console.warn("Validation Issues:", data.errors);
                 }
             } catch (e) {
                 indicator.innerHTML = '🛡️ Project Health: <span style="color: #ffb86c">Offline</span>';
@@ -998,15 +1033,27 @@ async def editor_index():
             document.querySelector('.CodeMirror').style.display = isImage ? 'none' : 'block';
             document.getElementById('bib-snippet-panel').style.display = isBib ? 'block' : 'none';
 
+            // Highlighting active item in sidebar
+            document.querySelectorAll('.tree-item').forEach(el => {
+                el.classList.toggle('active', el.getAttribute('data-path') === path);
+            });
+
             if (isImage) {
+                // Use encodeURIComponent to handle spaces/special characters in path
                 document.getElementById('image-preview').src = `/api/assets/${path}?t=${Date.now()}`;
                 return;
             }
 
             try {
                 const res = await fetch(`/api/file/${path}`);
-                const data = await res.json();
+                
+                if (res.status === 404) {
+                    alert(`File not found: ${path}. Closing tab.`);
+                    window.tabManager.closeTab(path);
+                    return;
+                }
 
+                const data = await res.json();
                 if (!res.ok) throw new Error(data.detail || 'Failed to load file');
 
                 if (path.endsWith('.yaml') || path.endsWith('.yml')) {
@@ -1017,11 +1064,6 @@ async def editor_index():
 
                 editor.setValue(data.content);
                 editor.clearHistory();
-
-                document.querySelectorAll('.tree-item').forEach(el => {
-                    const itemName = path.split('/').pop();
-                    el.classList.toggle('active', el.querySelector('span')?.innerText === itemName);
-                });
             } catch (e) {
                 alert("Error loading file: " + e.message);
             }
