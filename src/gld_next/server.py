@@ -302,10 +302,51 @@ async def editor_index():
         .file-item.active { background: #44475a; border-left-color: #8be9fd; }
         
         #editor-pane { width: 35%; display: flex; flex-direction: column; position: relative; flex-shrink: 0; }
-        .CodeMirror { height: 100% !important; font-size: 14px; }
-        
-        #preview-pane { flex: 1; background: #525659; position: relative; overflow: hidden; min-width: 200px; }
-        #preview-iframe { width: 100%; height: 100%; border: none; }
+        #editor-container { flex: 1; display: flex; overflow: hidden; position: relative; }
+        .CodeMirror { flex: 1; height: 100% !important; font-size: 14px; }
+
+        #image-preview-pane {
+            display: none;
+            flex: 1;
+            justify-content: center;
+            align-items: center;
+            background: #1e1e1e;
+            background-image: 
+                linear-gradient(45deg, #252525 25%, transparent 25%), 
+                linear-gradient(-45deg, #252525 25%, transparent 25%), 
+                linear-gradient(45deg, transparent 75%, #252525 75%), 
+                linear-gradient(-45deg, transparent 75%, #252525 75%);
+            background-size: 20px 20px;
+            background-position: 0 0, 0 10px, 10px 10px, 10px 0;
+            overflow: auto;
+        }
+        #image-preview { max-width: 90%; max-height: 90%; object-fit: contain; box-shadow: 0 0 20px rgba(0,0,0,0.5); }
+
+        #bib-snippet-panel {
+            display: none;
+            width: 200px;
+            background: #252526;
+            border-left: 1px solid #44475a;
+            padding: 15px;
+            flex-shrink: 0;
+            overflow-y: auto;
+        }
+        .snippet-btn {
+            background: #44475a;
+            color: #f8f8f2;
+            border: none;
+            padding: 10px;
+            margin-bottom: 10px;
+            width: 100%;
+            text-align: left;
+            cursor: pointer;
+            border-radius: 4px;
+            font-size: 12px;
+            transition: background 0.2s;
+        }
+        .snippet-btn:hover { background: #6272a4; }
+
+        #preview-pane { flex: 1; background: #525659; position: relative; overflow: hidden; min-width: 200px; }        #preview-iframe { width: 100%; height: 100%; border: none; }
         .image-thumb { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 4px; cursor: pointer; border: 2px solid transparent; }
         .image-thumb:hover { border-color: #8be9fd; }
         
@@ -395,41 +436,26 @@ async def editor_index():
         </div>
         <div id="main">
             <div id="sidebar">
-                <div class="section-title">Project Settings</div>
-                <div id="config-list"></div>
-                <button class="btn" style="margin: 10px; width: calc(100% - 20px)" onclick="openBibManager()">📚 Manage Bibliography</button>
-                
-                <div class="section-title">Sections</div>
+                <div class="section-title">Explorer</div>
                 <div class="file-list scroll-area" id="file-list"></div>
-                
-                <div class="section-title">Images</div>
-                <div style="padding: 0 10px 10px 10px;">
-                    <button class="btn" style="width: 100%; margin: 0;" onclick="document.getElementById('file-upload').click()">📤 Upload Image</button>
-                    <input type="file" id="file-upload" style="display: none" onchange="uploadImage(this)">
-                </div>
-                <div class="scroll-area">
-                    <div id="image-gallery" class="image-gallery"></div>
-                </div>
+                <input type="file" id="context-upload-input" style="display: none">
             </div>
-
             <div class="resizer" id="resizer-left"></div>
 
             <div id="editor-pane">
                 <div id="tab-bar"></div>
-                <div id="bib-form-container" style="display: none; padding: 20px; overflow-y: auto; height: 100%; background: #282a36;">
-                    <h3>Add/Edit Citation</h3>
-                    <div style="display: grid; gap: 10px;">
-                        <input type="text" id="bib-id" placeholder="ID (e.g. buku1)" style="padding: 10px; background: #44475a; color: white; border: none; border-radius: 4px;">
-                        <input type="text" id="bib-author" placeholder="Author (e.g. Sutejo, B.)" style="padding: 10px; background: #44475a; color: white; border: none; border-radius: 4px;">
-                        <input type="text" id="bib-year" placeholder="Year (e.g. 2023)" style="padding: 10px; background: #44475a; color: white; border: none; border-radius: 4px;">
-                        <input type="text" id="bib-title" placeholder="Title" style="padding: 10px; background: #44475a; color: white; border: none; border-radius: 4px;">
-                        <textarea id="bib-text" placeholder="Full Reference Text (APA Style)" style="padding: 10px; background: #44475a; color: white; border: none; border-radius: 4px; height: 100px; resize: vertical;"></textarea>
-                        <button class="btn btn-primary" style="padding: 10px;" onclick="addBibEntry()">Save Entry</button>
+                <div id="editor-container">
+                    <div id="image-preview-pane">
+                        <img id="image-preview" src="" alt="Preview">
                     </div>
-                    <hr style="margin: 30px 0; border: none; border-top: 1px solid #44475a;">
-                    <div id="bib-list-items"></div>
+                    <textarea id="editor"></textarea>
+                    <div id="bib-snippet-panel">
+                        <h4 style="margin-top:0; font-size: 11px; text-transform: uppercase; color: #6272a4;">Bib Snippets</h4>
+                        <button class="snippet-btn" onclick="insertBibTemplate('Book')"><i data-lucide="book" style="width:12px; margin-right:5px"></i> Book</button>
+                        <button class="snippet-btn" onclick="insertBibTemplate('Web')"><i data-lucide="globe" style="width:12px; margin-right:5px"></i> Website</button>
+                        <button class="snippet-btn" onclick="insertBibTemplate('Journal')"><i data-lucide="file-text" style="width:12px; margin-right:5px"></i> Journal</button>
+                    </div>
                 </div>
-                <textarea id="editor"></textarea>
             </div>
 
             <div class="resizer" id="resizer-right"></div>
@@ -532,7 +558,9 @@ async def editor_index():
                          onclick="tabManager.openTab('${t.path}', false)" 
                          ondblclick="tabManager.makePermanent('${t.path}')">
                         <span class="tab-title">${t.path.split('/').pop()}</span>
-                        <i data-lucide="x" class="close-tab" onclick="event.stopPropagation(); tabManager.closeTab('${t.path}')"></i>
+                        <i data-lucide="${t.isModified ? 'circle' : 'x'}" class="close-tab" 
+                           style="${t.isModified ? 'fill: #f1fa8c;' : ''}"
+                           onclick="event.stopPropagation(); tabManager.closeTab('${t.path}')"></i>
                     </div>
                 `).join('');
                 lucide.createIcons();
@@ -542,7 +570,9 @@ async def editor_index():
                 loadFile(path);
             }
 
-            saveActive() { /* ... */ }
+            saveActive() {
+                saveFile();
+            }
         }
 
         class TreeManager {
@@ -588,6 +618,7 @@ async def editor_index():
                     if (isFolder) {
                         items.push({ icon: 'file-plus', label: 'New File', action: `window.treeManager.createItem('${item.path}', false)` });
                         items.push({ icon: 'folder-plus', label: 'New Folder', action: `window.treeManager.createItem('${item.path}', true)` });
+                        items.push({ icon: 'upload', label: 'Upload Image', action: `window.treeManager.uploadToFolder('${item.path}')` });
                     }
                     window.contextMenu.show(e, items);
                 };
@@ -652,6 +683,32 @@ async def editor_index():
                     this.load();
                 } else alert("Creation failed");
             }
+
+            async uploadToFolder(path) {
+                const input = document.getElementById('context-upload-input');
+                input.onchange = async () => {
+                    if (!input.files || input.files.length === 0) return;
+                    const formData = new FormData();
+                    formData.append('file', input.files[0]);
+                    
+                    document.getElementById('save-status').innerText = 'Uploading...';
+                    const res = await fetch(`/api/dashboard/upload-item?target_path=${encodeURIComponent(path)}`, {
+                        method: 'POST',
+                        body: formData
+                    });
+                    
+                    if (res.ok) {
+                        document.getElementById('save-status').innerText = 'Uploaded';
+                        this.expandedFolders.add(path);
+                        this.load();
+                    } else {
+                        const data = await res.json();
+                        alert("Upload failed: " + data.detail);
+                    }
+                    input.value = '';
+                };
+                input.click();
+            }
         }
 
         let editor;
@@ -705,10 +762,6 @@ async def editor_index():
                     e.preventDefault();
                     openHelp();
                 }
-                if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === 'N') {
-                    e.preventDefault();
-                    createNewSection();
-                }
             });
 
             window.contextMenu = new ContextMenu();
@@ -716,11 +769,14 @@ async def editor_index():
             window.treeManager = new TreeManager('file-list');
             window.treeManager.load();
 
-            loadImages();
             runValidation();
 
             editor.on('change', () => {
-                if (activeFile && activeFile !== 'bibliography.yaml') {
+                if (activeFile) {
+                    if (window.tabManager.activeTab) {
+                        window.tabManager.activeTab.isModified = true;
+                        window.tabManager.renderTabs();
+                    }
                     clearTimeout(saveTimeout);
                     document.getElementById('save-status').innerText = 'Typing...';
                     saveTimeout = setTimeout(saveFile, 1000);
@@ -845,42 +901,6 @@ async def editor_index():
             cm.replaceRange(prefix + cleaned, {line: cursor.line, ch: 0}, {line: cursor.line, ch: line.length});
         }
 
-        async function loadFiles() {
-            console.log("Glide: Starting loadFiles...");
-            try {
-                const res = await fetch('/api/files');
-                if (!res.ok) {
-                    console.error("Glide: /api/files returned error", res.status);
-                    return;
-                }
-                const data = await res.json();
-                console.log("Glide: File data received", data);
-                
-                const cfgList = document.getElementById('config-list');
-                cfgList.innerHTML = data.configs.map(f => `
-                    <div class="file-item ${f === activeFile ? 'active' : ''}" onclick="loadFile('${f}')">
-                        ⚙️ ${f}
-                    </div>
-                `).join('');
-
-                const list = document.getElementById('file-list');
-                list.innerHTML = data.sections.map(f => `
-                    <div class="file-item ${f === activeFile ? 'active' : ''}" onclick="loadFile('${f}')">
-                        📄 ${f}
-                    </div>
-                `).join('');
-                
-                if (!activeFile && data.sections.length > 0) {
-                    console.log("Glide: Auto-selecting first file", data.sections[0]);
-                    loadFile(data.sections[0]);
-                } else if (data.sections.length === 0) {
-                    console.warn("Glide: Project has no sections.");
-                }
-            } catch (e) {
-                console.error("Glide: loadFiles fetch error", e);
-            }
-        }
-
         async function loadImages() {
             try {
                 const res = await fetch('/api/images');
@@ -953,126 +973,65 @@ async def editor_index():
             }
         }
 
-        async function loadFile(filename) {
-            activeFile = filename;
-            document.getElementById('active-filename').innerText = filename;
-            
-            document.getElementById('bib-form-container').style.display = 'none';
-            document.querySelector('.CodeMirror').style.display = 'block';
+        const BIB_TEMPLATES = {
+            "Book": "id: book1\nauthor: Surname, N.\nyear: 2023\ntitle: Book Title\ntext: \"City: Publisher\"\n",
+            "Web": "id: web1\nauthor: Author\nyear: 2023\ntitle: Page Title\ntext: \"URL or Reference\"\n",
+            "Journal": "id: journal1\nauthor: Author\nyear: 2023\ntitle: Article Title\ntext: \"Journal Name, Vol(No), pp-pp\"\n"
+        };
+
+        function insertBibTemplate(type) {
+            const template = BIB_TEMPLATES[type];
+            if (!template) return;
+            const cursor = editor.getCursor();
+            editor.replaceRange("\n" + template + "\n", cursor);
+            editor.focus();
+        }
+
+        async function loadFile(path) {
+            activeFile = path;
+            document.getElementById('active-filename').innerText = path;
+
+            const isImage = /\.(png|jpg|jpeg|gif|svg|webp)$/i.test(path);
+            const isBib = path.endsWith('bibliography.yaml') || path.endsWith('bib.yaml');
+
+            document.getElementById('image-preview-pane').style.display = isImage ? 'flex' : 'none';
+            document.querySelector('.CodeMirror').style.display = isImage ? 'none' : 'block';
+            document.getElementById('bib-snippet-panel').style.display = isBib ? 'block' : 'none';
+
+            if (isImage) {
+                document.getElementById('image-preview').src = `/api/assets/${path}?t=${Date.now()}`;
+                return;
+            }
 
             try {
-                const res = await fetch(`/api/file/${filename}`);
+                const res = await fetch(`/api/file/${path}`);
                 const data = await res.json();
-                
+
                 if (!res.ok) throw new Error(data.detail || 'Failed to load file');
 
-                if (filename.endsWith('.yaml') || filename.endsWith('.yml')) {
+                if (path.endsWith('.yaml') || path.endsWith('.yml')) {
                     editor.setOption('mode', 'yaml');
                 } else {
                     editor.setOption('mode', 'yaml-frontmatter');
                 }
-                
+
                 editor.setValue(data.content);
-                
-                document.querySelectorAll('.file-item').forEach(el => {
-                    el.classList.toggle('active', el.innerText.includes(filename));
+                editor.clearHistory();
+
+                document.querySelectorAll('.tree-item').forEach(el => {
+                    const itemName = path.split('/').pop();
+                    el.classList.toggle('active', el.querySelector('span')?.innerText === itemName);
                 });
             } catch (e) {
                 alert("Error loading file: " + e.message);
             }
         }
 
-        async function openBibManager() {
-            activeFile = "bibliography.yaml";
-            document.getElementById('active-filename').innerText = "Bibliography Manager";
-            document.getElementById('bib-form-container').style.display = 'block';
-            document.querySelector('.CodeMirror').style.display = 'none';
-            loadBibEntries();
-        }
-
-        async function loadBibEntries() {
-            try {
-                const bibDataRes = await fetch('/api/bib-data');
-                const entries = await bibDataRes.json();
-                
-                const list = document.getElementById('bib-list-items');
-                if (Object.keys(entries).length === 0) {
-                    list.innerHTML = '<div style="color: #6272a4; text-align: center; margin-top: 20px;">No entries yet. Add your first citation above!</div>';
-                    return;
-                }
-                
-                list.innerHTML = Object.entries(entries).map(([id, val]) => `
-                    <div style="background: #44475a; padding: 15px; margin-bottom: 10px; font-size: 13px; border-radius: 8px; border-left: 4px solid #50fa7b;">
-                        <div style="display: flex; justify-content: space-between;">
-                            <strong style="color: #ff79c6;">@${id}</strong>
-                            <div>
-                                <button class="btn" style="padding: 2px 10px;" onclick="copyToClipboard('[@${id}]')">Copy Tag</button>
-                                <button class="btn" style="padding: 2px 10px; background: #6272a4;" onclick="editBibEntry('${id}')">Edit</button>
-                            </div>
-                        </div>
-                        <div style="margin-top: 5px;">${val.author} (${val.year})</div>
-                        <div style="color: #8be9fd; font-style: italic; margin-top: 5px;">${val.text}</div>
-                    </div>
-                `).join('');
-            } catch (e) {
-                console.error("Failed to load bib entries", e);
-            }
-        }
-
-        async function addBibEntry() {
-            const id = document.getElementById('bib-id').value;
-            const entry = {
-                author: document.getElementById('bib-author').value,
-                year: document.getElementById('bib-year').value,
-                title: document.getElementById('bib-title').value,
-                text: document.getElementById('bib-text').value
-            };
-            
-            if (!id) { alert("Please enter an ID"); return; }
-            
-            try {
-                const res = await fetch('/api/bib-entry', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ id, ...entry })
-                });
-                
-                if (!res.ok) {
-                    const data = await res.json();
-                    throw new Error(data.detail || "Failed to save entry");
-                }
-                
-                document.getElementById('bib-id').value = '';
-                document.getElementById('bib-author').value = '';
-                document.getElementById('bib-year').value = '';
-                document.getElementById('bib-title').value = '';
-                document.getElementById('bib-text').value = '';
-                
-                loadBibEntries();
-                refreshPreview();
-                document.getElementById('save-status').innerText = 'Bibliography Updated';
-            } catch (e) {
-                alert("Error: " + e.message);
-            }
-        }
-
-        async function editBibEntry(id) {
-            const res = await fetch('/api/bib-data');
-            const data = await res.json();
-            const entry = data[id];
-            
-            document.getElementById('bib-id').value = id;
-            document.getElementById('bib-author').value = entry.author;
-            document.getElementById('bib-year').value = entry.year;
-            document.getElementById('bib-title').value = entry.title;
-            document.getElementById('bib-text').value = entry.text;
-            
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-        }
-
         async function saveFile() {
-            if (!activeFile || activeFile === 'bibliography.yaml') return;
-            
+            if (!activeFile) return;
+            const isImage = /\.(png|jpg|jpeg|gif|svg|webp)$/i.test(activeFile);
+            if (isImage) return;
+
             document.getElementById('save-status').innerText = 'Saving...';
             try {
                 const res = await fetch(`/api/file/${activeFile}`, {
@@ -1080,40 +1039,20 @@ async def editor_index():
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ content: editor.getValue() })
                 });
-                
-                const data = await res.json();
-                
+
                 if (res.ok) {
                     document.getElementById('save-status').innerText = 'Saved';
+                    if (window.tabManager.activeTab) {
+                        window.tabManager.activeTab.isModified = false;
+                        window.tabManager.renderTabs();
+                    }
                     refreshPreview();
                     runValidation();
                 } else {
-                    throw new Error(data.detail || 'Unknown error');
+                    throw new Error('Save failed');
                 }
             } catch (e) {
                 document.getElementById('save-status').innerText = 'Save Error';
-                alert('Save Error: ' + e.message);
-            }
-        }
-
-        async function createNewSection() {
-            const name = prompt("Enter section filename (e.g. 02-analisis.md):");
-            if (name) {
-                try {
-                    const res = await fetch(`/api/file/${name}`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ content: "---\ntitle: New Section\n---\n\n# New Section" })
-                    });
-                    if (!res.ok) {
-                        const data = await res.json();
-                        throw new Error(data.detail || "Failed to create section");
-                    }
-                    await loadFiles();
-                    loadFile(name);
-                } catch (e) {
-                    alert("Error: " + e.message);
-                }
             }
         }
 

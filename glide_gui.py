@@ -9,15 +9,15 @@ class API:
     def __init__(self, window):
         self.window = window
 
-    def save_as_dialog(self, title="Save File", file_types=('PDF files (*.pdf)', 'All files (*.*)')):
-        print("Glide GUI: Opening Save As dialog...")
+    def save_as_dialog(self, title="Save File", file_types=('PDF files (*.pdf)', 'All files (*.*)'), save_filename='output.pdf'):
+        print(f"Glide GUI Bridge: Opening Save As dialog | Title: {title} | Filename: {save_filename}")
         result = self.window.create_file_dialog(
             webview.FileDialog.SAVE, 
             directory=str(Path.home()), 
-            save_filename='output.pdf',
+            save_filename=save_filename,
             file_types=file_types
         )
-        print(f"Glide GUI: Dialog result: {result} (type: {type(result)})")
+        print(f"Glide GUI Bridge: Dialog result: {result}")
         
         # result can be a tuple (filename,) or None
         if result:
@@ -73,7 +73,7 @@ def main():
     api = API(window)
     window.expose(api.save_as_dialog)
     
-    # Start GUI loop (debug disabled for production feel)
+    # Start GUI loop (debug disabled for production)
     webview.start(debug=False)
 
 if __name__ == "__main__":

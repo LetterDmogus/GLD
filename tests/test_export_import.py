@@ -37,6 +37,38 @@ def test_export_project(tmp_path):
         if (projects_dir / f"{test_proj}.gld").exists():
             (projects_dir / f"{test_proj}.gld").unlink()
 
+def test_export_project_custom_path(tmp_path):
+    # Setup a folder project in 'projects/'
+    projects_dir = Path("projects")
+    projects_dir.mkdir(exist_ok=True)
+    
+    test_proj = "test_export_custom"
+    test_path = projects_dir / test_proj
+    test_path.mkdir(exist_ok=True)
+    (test_path / "config.yaml").write_text("title: Test Custom Export")
+    
+    custom_target = tmp_path / "custom_location.gld"
+    
+    try:
+        response = client.post(
+            f"/api/dashboard/export/{test_proj}",
+            json={"target_path": str(custom_target)}
+        )
+        assert response.status_code == 200
+        assert response.json()["status"] == "ok"
+        assert response.json()["path"] == str(custom_target)
+        
+        assert custom_target.exists()
+        
+        # Verify it's a valid zip
+        with zipfile.ZipFile(custom_target, 'r') as zip_ref:
+            assert "config.yaml" in zip_ref.namelist()
+            
+    finally:
+        # Cleanup
+        if test_path.exists():
+            shutil.rmtree(test_path)
+
 def test_import_project():
     # Create a dummy .gld file in memory
     projects_dir = Path("projects")

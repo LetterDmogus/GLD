@@ -198,6 +198,9 @@ async def rename_item(body: dict):
 @router.delete("/delete-item")
 async def delete_item(path: str):
     projects_dir = get_projects_dir()
+    trash_dir = projects_dir / ".trash"
+    trash_dir.mkdir(exist_ok=True)
+    
     target_path = (projects_dir / path).resolve()
     
     if not str(target_path).startswith(str(projects_dir)):
@@ -206,12 +209,32 @@ async def delete_item(path: str):
     if not target_path.exists():
         raise HTTPException(status_code=404, detail="Item not found")
 
-    if target_path.is_dir():
-        shutil.rmtree(target_path)
-    else:
-        target_path.unlink()
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    safe_name = target_path.name
+    trash_path = trash_dir / f"{safe_name}_{timestamp}"
+    
+    try:
+        shutil.move(str(target_path), str(trash_path))
+        return {"status": "ok", "message": f"Moved to trash: {trash_path.name}"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to move to trash: {str(e)}")
+
+@router.post("/upload-item")
+async def upload_item(target_path: str, file: UploadFile = File(...)):
+    projects_dir = get_projects_dir()
+    dest_dir = (projects_dir / target_path).resolve()
+    
+    if not str(dest_dir).startswith(str(projects_dir)):
+        raise HTTPException(status_code=403, detail="Path traversal not allowed")
+
+    if not dest_dir.exists() or not dest_dir.is_dir():
+        raise HTTPException(status_code=400, detail="Target must be an existing directory")
+
+    file_path = dest_dir / file.filename
+    with open(file_path, "wb") as f:
+        f.write(await file.read())
         
-    return {"status": "ok"}
+    return {"status": "ok", "filename": file.filename}
 
 @router.post("/create-item")
 async def create_item(body: dict):
