@@ -101,6 +101,7 @@ async def import_project(file: UploadFile = File(...)):
 @router.post("/create")
 async def create_project(body: dict):
     name = body.get("name")
+    agent_boost = body.get("agent_boost", False)
     if not name:
         raise HTTPException(status_code=400, detail="Project name is required")
     
@@ -124,6 +125,12 @@ async def create_project(body: dict):
     # Create sample section
     with open(target_dir / "sections" / "01-pendahuluan.md", "w") as f:
         f.write("# Introduction\n\nWelcome to your new Glide project.")
+
+    if agent_boost:
+        base_dir = Path(__file__).parent.parent.parent.resolve()
+        template_path = base_dir / "docs" / "agent_bootstrap" / "GLIDE_AI.md"
+        if template_path.exists():
+            shutil.copy(template_path, target_dir / "GLIDE_AI.md")
         
     return {"status": "ok", "name": safe_name}
 
