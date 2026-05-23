@@ -339,6 +339,30 @@ async def editor_index():
 
         input, textarea { outline: none; }
 
+        /* Context Menu Styles */
+        .context-menu {
+            display: none;
+            position: absolute;
+            background: #21222c;
+            border: 1px solid #44475a;
+            border-radius: 4px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+            z-index: 10000;
+            padding: 5px 0;
+            min-width: 150px;
+        }
+        .menu-item {
+            padding: 8px 15px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 13px;
+            color: #ccc;
+        }
+        .menu-item:hover { background: #44475a; color: #fff; }
+        .menu-item i { width: 14px; height: 14px; }
+
         /* Modal Styles */
         #help-modal { display: none; position: fixed; z-index: 1000; left: 0; top: 0; width: 100%; height: 100%; background-color: rgba(0,0,0,0.7); }
         .modal-content { background-color: #282a36; margin: 5% auto; padding: 20px; border: 1px solid #44475a; width: 80%; max-width: 900px; border-radius: 8px; max-height: 85vh; overflow-y: auto; position: relative; }
@@ -421,6 +445,33 @@ async def editor_index():
     </div>
 
     <script>
+        class ContextMenu {
+            constructor() {
+                this.menu = document.createElement('div');
+                this.menu.id = 'context-menu';
+                this.menu.className = 'context-menu';
+                document.body.appendChild(this.menu);
+                document.addEventListener('click', () => this.hide());
+                document.addEventListener('contextmenu', (e) => {
+                    if (!e.target.closest('.tree-item')) this.hide();
+                });
+            }
+            show(e, items) {
+                e.preventDefault();
+                this.menu.style.left = e.pageX + 'px';
+                this.menu.style.top = e.pageY + 'px';
+                this.menu.style.display = 'block';
+                this.menu.innerHTML = items.map(item => `
+                    <div class="menu-item" onclick="${item.action}">
+                        <i data-lucide="${item.icon}"></i>
+                        <span>${item.label}</span>
+                    </div>
+                `).join('');
+                lucide.createIcons();
+            }
+            hide() { this.menu.style.display = 'none'; }
+        }
+
         class TabManager {
             constructor() {
                 this.tabs = []; // { path, isPreview, isModified }
@@ -529,6 +580,18 @@ async def editor_index():
                     <span>${item.name}</span>
                 `;
                 
+                div.oncontextmenu = (e) => {
+                    const items = [
+                        { icon: 'edit-2', label: 'Rename', action: `window.treeManager.renameItem('${item.path}')` },
+                        { icon: 'trash-2', label: 'Delete', action: `window.treeManager.deleteItem('${item.path}')` }
+                    ];
+                    if (isFolder) {
+                        items.push({ icon: 'file-plus', label: 'New File', action: `window.treeManager.createItem('${item.path}', false)` });
+                        items.push({ icon: 'folder-plus', label: 'New Folder', action: `window.treeManager.createItem('${item.path}', true)` });
+                    }
+                    window.contextMenu.show(e, items);
+                };
+
                 if (isFolder) {
                     div.onclick = (e) => { e.stopPropagation(); this.toggleFolder(item.path); };
                     const childrenContainer = document.createElement('div');
@@ -552,6 +615,42 @@ async def editor_index():
                 else this.expandedFolders.add(path);
                 localStorage.setItem('expandedFolders', JSON.stringify([...this.expandedFolders]));
                 this.load();
+            }
+
+            async renameItem(path) {
+                const newName = prompt("Enter new name:", path.split('/').pop());
+                if (!newName) return;
+                const newPath = path.split('/').slice(0, -1).concat(newName).join('/');
+                const res = await fetch('/api/dashboard/rename', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ old_path: path, new_path: newPath })
+                });
+                if (res.ok) this.load();
+                else alert("Rename failed");
+            }
+
+            async deleteItem(path) {
+                if (!confirm(`Delete ${path}?`)) return;
+                const res = await fetch(`/api/dashboard/delete-item?path=${encodeURIComponent(path)}`, {
+                    method: 'DELETE'
+                });
+                if (res.ok) this.load();
+                else alert("Delete failed");
+            }
+
+            async createItem(parentPath, isFolder) {
+                const name = prompt(`Enter new ${isFolder ? 'folder' : 'file'} name:`);
+                if (!name) return;
+                const res = await fetch('/api/dashboard/create-item', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ parent_path: parentPath, name, is_folder: isFolder })
+                });
+                if (res.ok) {
+                    this.expandedFolders.add(parentPath);
+                    this.load();
+                } else alert("Creation failed");
             }
         }
 
@@ -612,6 +711,7 @@ async def editor_index():
                 }
             });
 
+            window.contextMenu = new ContextMenu();
             window.tabManager = new TabManager();
             window.treeManager = new TreeManager('file-list');
             window.treeManager.load();

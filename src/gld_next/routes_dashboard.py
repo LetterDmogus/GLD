@@ -170,6 +170,76 @@ async def delete_project(name: str):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to move to trash: {str(e)}")
 
+@router.post("/rename")
+async def rename_item(body: dict):
+    old_rel_path = body.get("old_path")
+    new_rel_path = body.get("new_path")
+    
+    if not old_rel_path or not new_rel_path:
+        raise HTTPException(status_code=400, detail="old_path and new_path are required")
+        
+    projects_dir = get_projects_dir()
+    old_path = (projects_dir / old_rel_path).resolve()
+    new_path = (projects_dir / new_rel_path).resolve()
+    
+    # Security: Ensure paths are within projects_dir
+    if not str(old_path).startswith(str(projects_dir)) or not str(new_path).startswith(str(projects_dir)):
+        raise HTTPException(status_code=403, detail="Path traversal not allowed")
+
+    if not old_path.exists():
+        raise HTTPException(status_code=404, detail="Item not found")
+    
+    if new_path.exists():
+        raise HTTPException(status_code=400, detail="Target already exists")
+
+    old_path.rename(new_path)
+    return {"status": "ok"}
+
+@router.delete("/delete-item")
+async def delete_item(path: str):
+    projects_dir = get_projects_dir()
+    target_path = (projects_dir / path).resolve()
+    
+    if not str(target_path).startswith(str(projects_dir)):
+        raise HTTPException(status_code=403, detail="Path traversal not allowed")
+
+    if not target_path.exists():
+        raise HTTPException(status_code=404, detail="Item not found")
+
+    if target_path.is_dir():
+        shutil.rmtree(target_path)
+    else:
+        target_path.unlink()
+        
+    return {"status": "ok"}
+
+@router.post("/create-item")
+async def create_item(body: dict):
+    parent_rel_path = body.get("parent_path", "")
+    name = body.get("name")
+    is_folder = body.get("is_folder", False)
+    
+    if not name:
+        raise HTTPException(status_code=400, detail="Name is required")
+        
+    projects_dir = get_projects_dir()
+    parent_path = (projects_dir / parent_rel_path).resolve()
+    new_path = (parent_path / name).resolve()
+    
+    # Security: Ensure path is within projects_dir
+    if not str(new_path).startswith(str(projects_dir)):
+        raise HTTPException(status_code=403, detail="Path traversal not allowed")
+
+    if new_path.exists():
+        raise HTTPException(status_code=400, detail="Item already exists")
+
+    if is_folder:
+        new_path.mkdir(parents=True)
+    else:
+        new_path.touch()
+        
+    return {"status": "ok"}
+
 @router.get("/tree")
 async def get_file_tree():
     def build_tree(path: Path):
