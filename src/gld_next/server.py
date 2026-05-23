@@ -285,6 +285,19 @@ async def editor_index():
         
         .scroll-area { flex: 1; overflow-y: auto; }
         .file-list { flex: 1; overflow-y: auto; }
+        .tree-item {
+            padding: 4px 8px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 13px;
+            color: #ccc;
+            user-select: none;
+        }
+        .tree-item:hover { background: #2a2d2e; color: #fff; }
+        .tree-item i { width: 14px; height: 14px; flex-shrink: 0; }
+        .tree-item i[data-lucide="chevron-right"], .tree-item i[data-lucide="chevron-down"] { color: #888; }
         .file-item { padding: 8px 15px; cursor: pointer; border-left: 3px solid transparent; font-size: 13px; display: flex; align-items: center; }
         .file-item.active { background: #44475a; border-left-color: #8be9fd; }
         
@@ -386,7 +399,9 @@ async def editor_index():
                 this.tabs = []; // { path, isPreview, isModified }
                 this.activeTab = null;
             }
-            openTab(path, isPreview = true) { /* ... */ }
+            openTab(path, isPreview = true) {
+                selectFile(path);
+            }
             closeTab(path) { /* ... */ }
             saveActive() { /* ... */ }
         }
@@ -401,7 +416,48 @@ async def editor_index():
                 const data = await res.json();
                 this.render(data);
             }
-            render(data) { /* ... */ }
+            render(data) {
+                this.container.innerHTML = '';
+                this.container.appendChild(this.renderItem(data, 0));
+                lucide.createIcons();
+            }
+
+            renderItem(item, depth) {
+                const div = document.createElement('div');
+                div.className = 'tree-item';
+                div.style.paddingLeft = (depth * 15) + 'px';
+                
+                const isFolder = item.type === 'folder';
+                const isExpanded = this.expandedFolders.has(item.path);
+                
+                let iconName = 'file';
+                if (isFolder) iconName = isExpanded ? 'chevron-down' : 'chevron-right';
+                else if (item.name.endsWith('.md')) iconName = 'file-text';
+                else if (item.name.endsWith('.yaml') || item.name.endsWith('.yml')) iconName = 'settings';
+                else if (/\.(png|jpg|jpeg|gif|svg|webp)$/i.test(item.name)) iconName = 'image';
+
+                div.innerHTML = `
+                    <i data-lucide="${iconName}"></i>
+                    <span>${item.name}</span>
+                `;
+                
+                if (isFolder) {
+                    div.onclick = (e) => { e.stopPropagation(); this.toggleFolder(item.path); };
+                    const childrenContainer = document.createElement('div');
+                    if (isExpanded) {
+                        item.children.forEach(child => {
+                            childrenContainer.appendChild(this.renderItem(child, depth + 1));
+                        });
+                    }
+                    const wrapper = document.createElement('div');
+                    wrapper.appendChild(div);
+                    wrapper.appendChild(childrenContainer);
+                    return wrapper;
+                } else {
+                    div.onclick = () => window.tabManager.openTab(item.path);
+                    return div;
+                }
+            }
             toggleFolder(path) {
                 if (this.expandedFolders.has(path)) this.expandedFolders.delete(path);
                 else this.expandedFolders.add(path);
@@ -467,7 +523,10 @@ async def editor_index():
                 }
             });
 
-            loadFiles();
+            window.tabManager = new TabManager();
+            window.treeManager = new TreeManager('file-list');
+            window.treeManager.load();
+
             loadImages();
             runValidation();
 
