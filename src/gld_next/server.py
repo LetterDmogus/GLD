@@ -1,19 +1,13 @@
 from __future__ import annotations
 import uvicorn
-import os
 import traceback
-import yaml
-from fastapi import FastAPI, Request, HTTPException, UploadFile, File
+from fastapi import FastAPI, Request
 from fastapi.exception_handlers import http_exception_handler
-from fastapi.responses import HTMLResponse, JSONResponse, FileResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
-from jinja2 import Environment, FileSystemLoader
 from pathlib import Path
 from starlette.exceptions import HTTPException as StarletteHTTPException
-from .core import Project
-from .renderer import PDFRenderer
-from .utils_server import PROJECT_DIR, set_project_dir
+from .utils_server import set_project_dir, cleanup_temp_dirs
 from .routes_dashboard import router as dashboard_router
 from .routes_editor import router as editor_router
 
@@ -44,21 +38,9 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException):
         content={"detail": exc.detail}
     )
 
-class FileContent(BaseModel):
-    content: str
-
-class BibEntry(BaseModel):
-    id: str
-    author: str
-    year: str
-    title: str
-    text: str
-
-def get_template_env(theme_name: str = "default"):
-    theme_path = Path("themes") / theme_name
-    if not theme_path.exists():
-        theme_path = Path("themes") / "default"
-    return Environment(loader=FileSystemLoader(str(theme_path)))
+@app.on_event("shutdown")
+async def shutdown_event():
+    cleanup_temp_dirs()
 
 @app.get("/", response_class=HTMLResponse)
 async def dashboard():
@@ -130,17 +112,27 @@ async def dashboard():
                 });
         }
 
-        function exportProject(name) {
-            fetch('/api/dashboard/export/' + name, { method: 'POST' })
-                .then(r => r.json())
-                .then(data => {
-                    if (data.status === 'ok') {
-                        alert('Project exported to: ' + data.path);
-                        loadProjects();
-                    } else {
-                        alert(data.detail || "Error exporting project");
-                    }
-                });
+        async function exportProject(name) {
+            let targetPath = null;
+            if (window.pywebview && window.pywebview.api && window.pywebview.api.save_as_dialog) {
+                targetPath = await window.pywebview.api.save_as_dialog("Export Project", [('GLD files (*.gld)', '*.gld')], name + '.gld');
+                if (!targetPath) return; // User cancelled
+            }
+            
+            fetch('/api/dashboard/export/' + name, { 
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ target_path: targetPath })
+            })
+            .then(r => r.json())
+            .then(data => {
+                if (data.status === 'ok') {
+                    alert('Project exported to: ' + data.path);
+                    loadProjects();
+                } else {
+                    alert(data.detail || "Error exporting project");
+                }
+            });
         }
 
         function importProject(input) {
@@ -950,397 +942,6 @@ async def editor_index():
 </body>
 </html>
     """
-
-import tempfile
-import shutil
-from .package import unpack_project, pack_project
-
-# Track temporary directories for cleanup to avoid leaks
-OPEN_TEMP_DIRS: list[Path] = []
-
-def cleanup_temp_dirs():
-    """Remove all registered temporary project directories."""
-    global OPEN_TEMP_DIRS
-    for d in OPEN_TEMP_DIRS:
-        if d.exists():
-            try:
-                shutil.rmtree(d)
-            except Exception:
-                pass
-    OPEN_TEMP_DIRS.clear()
-
-@app.on_event("shutdown")
-async def shutdown_event():
-    cleanup_temp_dirs()
-
-@app.post("/api/dashboard/open/{name}")
-async def open_project(name: str):
-    base_dir = Path(__file__).parent.parent.parent.resolve()
-    projects_dir = base_dir / "projects"
-    # Sanitize name to prevent path traversal
-    safe_name = Path(name).name
-    project_path = projects_dir / safe_name
-    
-    if not project_path.exists():
-        raise HTTPException(status_code=404, detail="Project not found")
-        
-    # Clean up previous temp projects before opening a new one
-    cleanup_temp_dirs()
-    
-    if project_path.is_dir():
-        # Folder-First: Use the directory directly
-        set_project_dir(project_path)
-        return {"status": "ok", "redirect": "/editor"}
-    elif project_path.suffix == ".gld":
-        # Support legacy .gld files by unpacking to a temporary directory
-        temp_dir = Path(tempfile.mkdtemp(prefix="glide_proj_"))
-        OPEN_TEMP_DIRS.append(temp_dir)
-        try:
-            unpack_project(project_path, temp_dir)
-            set_project_dir(temp_dir)
-            return {"status": "ok", "redirect": "/editor"}
-        except Exception as e:
-            raise HTTPException(status_code=500, detail=f"Failed to unpack project: {str(e)}")
-    else:
-        raise HTTPException(status_code=400, detail="Unsupported project format")
-
-@app.get("/api/dashboard/projects")
-async def list_dashboard_projects():
-    # List both .gld files and folders in 'projects/'
-    # Use absolute path to avoid ambiguity in desktop environments
-    base_dir = Path(__file__).parent.parent.parent.resolve()
-    projects_dir = base_dir / "projects"
-    projects_dir.mkdir(exist_ok=True)
-    
-    print(f"Glide API: Listing projects in {projects_dir}")
-    project_list = []
-    
-    # Check for .gld files
-    for f in projects_dir.glob("*.gld"):
-        project_list.append({"name": f.name, "type": "gld", "path": str(f)})
-        
-    # Check for folders (excluding hidden ones)
-    for d in projects_dir.iterdir():
-        if d.is_dir() and not d.name.startswith("."):
-            project_list.append({"name": d.name, "type": "folder", "path": str(d)})
-            
-    return {"projects": project_list}
-
-@app.post("/api/dashboard/export/{name}")
-async def export_project(name: str):
-    projects_dir = Path("projects")
-    # Sanitize name to prevent path traversal
-    safe_name = Path(name).name
-    project_path = projects_dir / safe_name
-
-    if not project_path.exists():
-        raise HTTPException(status_code=404, detail="Project not found")
-
-    if not project_path.is_dir():
-        raise HTTPException(status_code=400, detail="Only folders can be exported to .gld")
-
-    target_gld_path = projects_dir / f"{name}.gld"
-    pack_project(project_path, target_gld_path)
-
-    return {"status": "ok", "path": str(target_gld_path)}
-
-@app.post("/api/dashboard/import")
-async def import_project(file: UploadFile = File(...)):
-    if not file.filename.endswith(".gld"):
-        raise HTTPException(status_code=400, detail="Only .gld files are supported")
-
-    projects_dir = Path("projects")
-    projects_dir.mkdir(exist_ok=True)
-
-    # Use a temp file for the uploaded .gld
-    with tempfile.NamedTemporaryFile(suffix=".gld", delete=False) as tmp:
-        tmp.write(await file.read())
-        tmp_path = Path(tmp.name)
-
-    try:
-        project_name = Path(file.filename).stem
-        target_dir = projects_dir / project_name
-        
-        # If directory exists, find a unique name
-        counter = 1
-        while target_dir.exists():
-            target_dir = projects_dir / f"{project_name}_{counter}"
-            counter += 1
-
-        unpack_project(tmp_path, target_dir)
-        return {"status": "ok", "name": target_dir.name}
-    finally:
-        if tmp_path.exists():
-            tmp_path.unlink()
-
-@app.post("/api/dashboard/create")
-async def create_project(body: dict):
-    name = body.get("name")
-    if not name:
-        raise HTTPException(status_code=400, detail="Project name is required")
-    
-    # Sanitize name
-    safe_name = Path(name).name
-    base_dir = Path(__file__).parent.parent.parent.resolve()
-    projects_dir = base_dir / "projects"
-    target_dir = projects_dir / safe_name
-    
-    if target_dir.exists():
-        raise HTTPException(status_code=400, detail="Project already exists")
-    
-    # Initialize standard structure
-    target_dir.mkdir(parents=True)
-    (target_dir / "sections").mkdir()
-    (target_dir / "images").mkdir()
-    
-    # Create sample config
-    with open(target_dir / "config.yaml", "w") as f:
-        f.write(f"title: \"{name}\"\nauthor: \"Author\"\n")
-        
-    # Create sample section
-    with open(target_dir / "sections" / "01-pendahuluan.md", "w") as f:
-        f.write("# Introduction\n\nWelcome to your new Glide project.")
-        
-    return {"status": "ok", "name": safe_name}
-
-@app.delete("/api/dashboard/delete/{name}")
-async def delete_project(name: str):
-    base_dir = Path(__file__).parent.parent.parent.resolve()
-    projects_dir = base_dir / "projects"
-    safe_name = Path(name).name
-    target_path = projects_dir / safe_name
-    
-    if not target_path.exists():
-        raise HTTPException(status_code=404, detail="Project not found")
-    
-    try:
-        if target_path.is_dir():
-            shutil.rmtree(target_path)
-        else:
-            target_path.unlink()
-        return {"status": "ok"}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to delete project: {str(e)}")
-
-@app.get("/api/files")
-async def list_files():
-    project = Project(PROJECT_DIR)
-    sections_dir = PROJECT_DIR / "sections"
-    
-    configs = []
-    if (PROJECT_DIR / "config.yaml").exists():
-        configs.append("config.yaml")
-        
-    sections = []
-    if (PROJECT_DIR / "cover.md").exists():
-        sections.append("cover.md")
-        
-    if sections_dir.exists():
-        sections.extend(sorted([f.name for f in sections_dir.glob("*.md")]))
-        
-    return {"configs": configs, "sections": sections}
-
-@app.get("/api/images")
-async def list_images():
-    images_dir = PROJECT_DIR / "images"
-    if not images_dir.exists():
-        return []
-    return sorted([f.name for f in images_dir.glob("*") if f.suffix.lower() in [".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp"]])
-
-@app.get("/api/bib-data")
-async def get_bib_data():
-    project = Project(PROJECT_DIR)
-    return project.bib_data
-
-@app.post("/api/bib-entry")
-async def add_bib_entry(entry: BibEntry):
-    bib_path = PROJECT_DIR / "bibliography.yaml"
-    data = {}
-    if bib_path.exists():
-        with open(bib_path, "r", encoding="utf-8") as f:
-            data = yaml.safe_load(f) or {}
-    
-    data[entry.id] = {
-        "author": entry.author,
-        "year": entry.year,
-        "title": entry.title,
-        "text": entry.text
-    }
-    
-    with open(bib_path, "w", encoding="utf-8") as f:
-        yaml.dump(data, f, allow_unicode=True)
-        
-    return {"status": "ok"}
-
-@app.get("/api/file/{filename}")
-async def get_file(filename: str):
-    if filename == "config.yaml":
-        path = PROJECT_DIR / "config.yaml"
-    elif filename == "bibliography.yaml":
-        path = PROJECT_DIR / "bibliography.yaml"
-    elif filename == "cover.md":
-        path = PROJECT_DIR / "cover.md"
-    else:
-        path = PROJECT_DIR / "sections" / filename
-        
-    if not path.exists():
-        if filename == "bibliography.yaml":
-            return {"content": ""}
-        raise HTTPException(status_code=404, detail="File not found")
-        
-    return {"content": path.read_text(encoding="utf-8")}
-
-@app.post("/api/file/{filename}")
-async def save_file(filename: str, body: FileContent):
-    if filename == "config.yaml":
-        path = PROJECT_DIR / "config.yaml"
-    elif filename == "bibliography.yaml":
-        path = PROJECT_DIR / "bibliography.yaml"
-    elif filename == "cover.md":
-        path = PROJECT_DIR / "cover.md"
-    else:
-        path = PROJECT_DIR / "sections" / filename
-        path.parent.mkdir(parents=True, exist_ok=True)
-        
-    # Atomic write to prevent file corruption during auto-saves
-    temp_path = path.with_suffix(path.suffix + '.tmp')
-    try:
-        temp_path.write_text(body.content, encoding="utf-8")
-        os.replace(temp_path, path)
-    except Exception as e:
-        if temp_path.exists():
-            temp_path.unlink()
-        raise HTTPException(status_code=500, detail=f"Failed to save file: {str(e)}")
-        
-    return {"status": "ok"}
-
-class BuildRequest(BaseModel):
-    output_path: Optional[str] = None
-
-@app.post("/api/build")
-async def build_api(request: Request):
-    try:
-        body = await request.json()
-    except:
-        body = {}
-        
-    print(f"Glide API: [BUILD] Request received. Body: {body}. Project: {PROJECT_DIR}")
-    renderer = PDFRenderer()
-    
-    # Determine the target output path
-    output_path_str = body.get("output_path")
-    
-    if output_path_str and output_path_str.strip():
-        # User selected a path via Native Dialog
-        output_path = Path(output_path_str).absolute()
-        print(f"Glide API: [BUILD] Using user-selected path: {output_path}")
-    else:
-        # Default fallback to project folder
-        output_path = (PROJECT_DIR / "output.pdf").absolute()
-        print(f"Glide API: [BUILD] Falling back to default path: {output_path}")
-        
-    try:
-        # Ensure parent directory exists
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        
-        print(f"Glide API: [BUILD] Starting WeasyPrint render to: {output_path}")
-        renderer.render_project(PROJECT_DIR, output_path)
-        
-        if output_path.exists():
-            print(f"Glide API: [BUILD] SUCCESS. File size: {output_path.stat().st_size} bytes")
-            return {"status": "ok", "path": str(output_path)}
-        else:
-            raise Exception("File was not created after rendering")
-            
-    except Exception as e:
-        print(f"Glide API: [BUILD] CRITICAL ERROR: {str(e)}")
-        print(traceback.format_exc())
-        raise HTTPException(status_code=500, detail=f"PDF Build Failed: {str(e)}")
-
-@app.get("/preview", response_class=HTMLResponse)
-async def preview():
-    try:
-        # Use absolute path for PROJECT_DIR to avoid any resolution issues
-        absolute_project_dir = PROJECT_DIR.resolve()
-        project = Project(absolute_project_dir)
-        env = get_template_env()
-        return project.render_full_html(env, is_preview=True)
-    except Exception as e:
-        print(f"Glide API Error: Preview rendering failed: {str(e)}")
-        print(traceback.format_exc())
-        raise HTTPException(status_code=500, detail=str(e))
-
-@app.get("/api/help")
-async def get_help():
-    doc_path = Path("docs/DOCUMENTATION.md")
-    if not doc_path.exists():
-        return {"html": "Documentation not found."}
-    
-    project = Project(PROJECT_DIR)
-    html = project.markdown(doc_path.read_text(encoding="utf-8"))
-    return {"html": html}
-
-@app.get("/api/shortcuts")
-async def get_shortcuts():
-    doc_path = Path("docs/SHORTCUTS.md")
-    if not doc_path.exists():
-        return {"html": "Shortcut file not found."}
-    
-    project = Project(PROJECT_DIR)
-    html = project.markdown(doc_path.read_text(encoding="utf-8"))
-    return {"html": html}
-
-@app.get("/api/theme")
-async def get_theme():
-    doc_path = Path("docs/THEMING.md")
-    if not doc_path.exists():
-        return {"html": "Theming guide not found."}
-    
-    project = Project(PROJECT_DIR)
-    html = project.markdown(doc_path.read_text(encoding="utf-8"))
-    return {"html": html}
-
-@app.get("/api/validate")
-async def validate_api():
-    project = Project(PROJECT_DIR)
-    errors = project.validate()
-    return {"errors": errors}
-
-@app.post("/api/upload-image")
-async def upload_image(file: UploadFile = File(...)):
-    images_dir = PROJECT_DIR / "images"
-    images_dir.mkdir(parents=True, exist_ok=True)
-    
-    file_path = images_dir / file.filename
-    with open(file_path, "wb") as f:
-        f.write(await file.read())
-        
-    return {"status": "ok", "filename": file.filename}
-
-@app.get("/images/{filename:path}")
-async def serve_image(filename: str):
-    # Force search ONLY inside the project's images folder
-    path = (PROJECT_DIR / "images" / filename).resolve()
-    
-    # Security: Ensure the resolved path is still inside the project dir
-    if not str(path).startswith(str(PROJECT_DIR.resolve())):
-        print(f"Glide API: Security Block - Attempted to access outside project: {path}")
-        raise HTTPException(status_code=403)
-        
-    print(f"Glide API: Serving image from {path}")
-    if not path.exists():
-        print(f"Glide API: Image NOT FOUND at {path}")
-        raise HTTPException(status_code=404)
-    return FileResponse(str(path))
-
-@app.get("/assets/{path:path}")
-async def serve_asset(path: str):
-    full_path = (PROJECT_DIR / path).resolve()
-    print(f"Glide API: Serving asset {path} from {full_path}")
-    if not full_path.exists():
-        print(f"Glide API: Asset NOT FOUND at {full_path}")
-        raise HTTPException(status_code=404)
-    return FileResponse(str(full_path))
 
 def start_server(project_dir: Path):
     set_project_dir(project_dir)
