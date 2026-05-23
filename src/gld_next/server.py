@@ -13,9 +13,14 @@ from pathlib import Path
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from .core import Project
 from .renderer import PDFRenderer
+from .utils_server import PROJECT_DIR, set_project_dir
+from .routes_dashboard import router as dashboard_router
+from .routes_editor import router as editor_router
 
 app = FastAPI()
-PROJECT_DIR: Path = Path(".")
+app.include_router(dashboard_router)
+app.include_router(editor_router)
+
 STATIC_DIR: Path = Path(__file__).parent / "static"
 
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -1311,11 +1316,6 @@ async def upload_image(file: UploadFile = File(...)):
         f.write(await file.read())
         
     return {"status": "ok", "filename": file.filename}
-
-def set_project_dir(project_dir: Path):
-    global PROJECT_DIR
-    PROJECT_DIR = Path(project_dir).resolve()
-    print(f"Glide: Project directory switched to {PROJECT_DIR}")
 
 @app.get("/images/{filename:path}")
 async def serve_image(filename: str):
