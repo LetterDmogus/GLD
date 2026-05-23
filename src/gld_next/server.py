@@ -63,34 +63,90 @@ async def dashboard():
             button.danger { background: #ff5555; color: white; padding: 8px; }
             button i, .project-card i { width: 14px; height: 14px; }
             #import-input { display: none; }
+
+            /* Modal Styles */
+            #create-modal { display: none; position: fixed; z-index: 1000; left: 0; top: 0; width: 100%; height: 100%; background-color: rgba(0,0,0,0.7); }
+            .modal-content { background-color: #282a36; margin: 10% auto; padding: 30px; border: 1px solid #44475a; width: 90%; max-width: 400px; border-radius: 8px; position: relative; }
+            .modal-header { margin-bottom: 20px; }
+            .modal-header h2 { margin: 0; font-size: 18px; }
+            .form-group { margin-bottom: 20px; }
+            .form-group label { display: block; margin-bottom: 8px; font-size: 13px; color: #6272a4; }
+            .form-group input[type="text"] { width: 100%; padding: 10px; background: #191a21; border: 1px solid #44475a; color: #f8f8f2; border-radius: 4px; box-sizing: border-box; }
+            .form-group input[type="text"]:focus { border-color: #8be9fd; outline: none; }
+            .checkbox-group { display: flex; align-items: center; gap: 10px; font-size: 13px; cursor: pointer; }
+            .checkbox-group input { cursor: pointer; }
+            .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 30px; }
         </style>
     </head>
     <body>
+      <div id="create-modal">
+          <div class="modal-content">
+              <div class="modal-header">
+                  <h2>Create New Project</h2>
+              </div>
+              <div class="form-group">
+                  <label for="project-name">Project Name</label>
+                  <input type="text" id="project-name" placeholder="e.g. My Awesome Project">
+              </div>
+              <div class="form-group">
+                  <label class="checkbox-group">
+                      <input type="checkbox" id="agent-boost"> Enable Agent Boost
+                  </label>
+              </div>
+              <div class="modal-actions">
+                  <button class="secondary" onclick="closeCreateModal()">Cancel</button>
+                  <button onclick="submitCreateProject()">Create Project</button>
+              </div>
+          </div>
+      </div>
+
       <div class="header">
           <h1>Glide Projects</h1>
           <div class="project-actions">
-              <button onclick="createNewProject()"><i data-lucide="plus"></i> Create Project</button>
+              <button onclick="openCreateModal()"><i data-lucide="plus"></i> Create Project</button>
               <input type="file" id="import-input" accept=".gld" onchange="importProject(this)">
               <button class="secondary" onclick="document.getElementById('import-input').click()"><i data-lucide="upload"></i> Import .gld</button>
           </div>
       </div>
       <div id="project-list">Loading...</div>
       <script>
-        function createNewProject() {
-            const name = prompt("Enter new project name:");
+        function openCreateModal() {
+            document.getElementById('project-name').value = '';
+            document.getElementById('agent-boost').checked = false;
+            document.getElementById('create-modal').style.display = 'block';
+            document.getElementById('project-name').focus();
+        }
+
+        function closeCreateModal() {
+            document.getElementById('create-modal').style.display = 'none';
+        }
+
+        function submitCreateProject() {
+            const name = document.getElementById('project-name').value;
+            const agentBoost = document.getElementById('agent-boost').checked;
             if (!name) return;
             
             fetch('/api/dashboard/create', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ name })
+                body: JSON.stringify({ name, agent_boost: agentBoost })
             })
             .then(r => r.json())
             .then(data => {
-                if (data.status === 'ok') loadProjects();
-                else alert(data.detail || "Error creating project");
+                if (data.status === 'ok') {
+                    closeCreateModal();
+                    loadProjects();
+                } else {
+                    alert(data.detail || "Error creating project");
+                }
             });
         }
+
+        // Listen for Enter key in modal
+        document.getElementById('project-name').addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') submitCreateProject();
+            if (e.key === 'Escape') closeCreateModal();
+        });
 
         function deleteProject(name) {
             if (!confirm(`Are you sure you want to delete "${name}"? This action cannot be undone.`)) return;
