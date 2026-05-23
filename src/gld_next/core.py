@@ -2,6 +2,8 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import yaml
+import frontmatter
+import mistune
 from typing import Any, Dict, List, Optional
 from dataclasses import dataclass
 
@@ -54,9 +56,9 @@ class Section:
 
 class Project:
     def __init__(self, project_dir: str | Path):
-        import mistune
         self.project_dir = Path(project_dir).resolve()
         self.config = Config.load(self.project_dir)
+        import mistune
         self.markdown = mistune.create_markdown(
             escape=False,
             plugins=["strikethrough", "table", "url"]
@@ -74,7 +76,7 @@ class Project:
             except Exception:
                 return {}
 
-    def _process_directives(self, content: str, chapter_num: Optional[int] = None) -> str:
+    def _process_directives(self, content: str, chapter_num: Optional[int] = None, is_preview: bool = False) -> str:
         import re
         
         # Figure Counter (State within this section processing)
@@ -87,11 +89,19 @@ class Project:
             data = {}
             for line in inner.split('\n'):
                 if ':' in line:
-                    k, v = line.split(':', 1)
-                    data[k.strip().lower()] = v.strip()
+                    parts = line.split(':', 1)
+                    if len(parts) == 2:
+                        data[parts[0].strip().lower()] = parts[1].strip()
             
             src = data.get('src', '')
             caption = data.get('caption', '')
+            
+            # Smart path resolution for preview/IDE
+            if not src.startswith(('http', 'https', '/')):
+                # If we are in preview mode, ensure path points to /api/assets/
+                if is_preview:
+                    # If it already has images/ prefix, don't add it again to the asset path
+                    src = f"/api/assets/{src}"
             
             self._fig_count += 1
             label = f"Gambar {chapter_num}.{self._fig_count}" if chapter_num else f"Gambar {self._fig_count}"
@@ -104,6 +114,8 @@ class Project:
 </div>
 """
 
+        # Make is_preview available to repl_figure via closure
+        # Wait, I need to pass is_preview to _process_directives
         content = re.sub(r'::: figure\s*\n(.*?)\n:::', repl_figure, content, flags=re.DOTALL)
 
         # Handle ::: container directives
@@ -133,7 +145,7 @@ class Project:
         
         return content
 
-    def get_sections(self) -> List[Section]:
+    def get_sections(self, is_preview: bool = False) -> List[Section]:
         import frontmatter
         sections_dir = self.project_dir / "sections"
         if not sections_dir.exists():
@@ -157,8 +169,8 @@ class Project:
                 current_chapter += 1
                 chapter_num = current_chapter
             
-            processed_content = self._process_directives(post.content, chapter_num)
-            html = self.markdown(processed_content)
+            processed_content = self._process_directives(post.content, chapter_num, is_preview)
+            html_out = self.markdown(processed_content)
             
             # Auto-inject Heading IDs for TOC
             import re
@@ -168,12 +180,12 @@ class Project:
                 slug = re.sub(r'[^\w]+', '-', text.lower()).strip('-')
                 return f'<h{level} id="{slug}">{text}</h{level}>'
             
-            html = re.sub(r'<h([1-6])>(.*?)</h\1>', add_id, html)
+            html_out = re.sub(r'<h([1-6])>(.*?)</h\1>', add_id, html_out)
             
             sections.append(Section(
                 path=p,
                 metadata=post.metadata,
-                content_html=html,
+                content_html=html_out,
                 chapter_num=chapter_num
             ))
             
@@ -181,7 +193,7 @@ class Project:
 
     def validate(self) -> List[Dict[str, str]]:
         errors = []
-        sections = self.get_sections() # This also fills citations_used
+        sections = self.get_sections(is_preview=False) # This also fills citations_used
         
         # Check Images
         import re
@@ -219,29 +231,29 @@ class Project:
         if not self.citations_used:
             return ""
         
-        html = '<div class="bibliography"><h1>Daftar Pustaka</h1><ul>'
+        html_out = '<div class="bibliography"><h1>Daftar Pustaka</h1><ul>'
         # Sort used citations by author
         sorted_keys = sorted(self.citations_used, key=lambda k: self.bib_data[k].get('author', '').lower())
         
         for key in sorted_keys:
             entry = self.bib_data[key]
             text = entry.get('text', f"{entry.get('author')}. ({entry.get('year')}). {entry.get('title')}.")
-            html += f'<li>{text}</li>'
-        html += '</ul></div>'
-        return html
+            html_out += f'<li>{text}</li>'
+        html_out += '</ul></div>'
+        return html_out
 
     def _generate_toc_html(self, data: List[Dict[str, Any]]) -> str:
         if not data: return ""
-        html = '<div class="toc"><ul>'
+        html_out = '<div class="toc"><ul>'
         for item in data:
-            html += f'<li class="toc-h{item["level"]}">'
-            html += f'<a href="#{item["id"]}">'
-            html += f'<span class="toc-text">{item["text"]}</span>'
-            html += '<span class="toc-leader"></span>'
-            html += f'<span class="page-num" href="#{item["id"]}"></span>'
-            html += '</a></li>'
-        html += '</ul></div>'
-        return html
+            html_out += f'<li class="toc-h{item["level"]}">'
+            html_out += f'<a href="#{item["id"]}">'
+            html_out += f'<span class="toc-text">{item["text"]}</span>'
+            html_out += '<span class="toc-leader"></span>'
+            html_out += f'<span class="page-num" href="#{item["id"]}"></span>'
+            html_out += '</a></li>'
+        html_out += '</ul></div>'
+        return html_out
 
     def _extract_toc_data(self, sections: List[Section]) -> List[Dict[str, Any]]:
         import re
@@ -276,7 +288,8 @@ class Project:
 
     def render_full_html(self, template_env, is_preview=False) -> str:
         import re
-        sections = self.get_sections()
+        import html
+        sections = self.get_sections(is_preview=is_preview)
         toc_data = self._extract_toc_data(sections)
         tof_data = self._extract_tof_data(sections)
         bib_html = self._generate_bibliography_html()
@@ -286,10 +299,11 @@ class Project:
         toc_tag_found = False
         
         for s in sections:
+            # Match [[TOC ...]] - handle potentially encoded quotes from mistune
             match = re.search(r'\[\[TOC\s*(.*?)\s*\]\]', s.content_html)
             if match:
                 toc_tag_found = True
-                attrs_raw = match.group(1)
+                attrs_raw = html.unescape(match.group(1))
                 
                 exclude = []
                 replace = {}
@@ -323,12 +337,6 @@ class Project:
                 toc_html = self._generate_toc_html(filtered_toc)
                 # Replace the tag in the content_html
                 s.content_html = s.content_html.replace(match.group(0), toc_html)
-                # We don't break, in case there are multiple (though rare)
-                # But we only need toc_html for the template variable once.
-                # Actually, if we have multiple TOCs with different filters, 
-                # toc_html template variable will be the LAST one.
-                # But we are also replacing IN-PLACE in s.content_html.
-                # The template usually has a fallback for toc_html.
 
         if not toc_tag_found:
             toc_html = self._generate_toc_html(toc_data)

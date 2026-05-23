@@ -721,6 +721,8 @@ async def editor_index():
                         items.push({ icon: 'file-plus', label: 'New File', action: `window.treeManager.createItem('${item.path}', false)` });
                         items.push({ icon: 'folder-plus', label: 'New Folder', action: `window.treeManager.createItem('${item.path}', true)` });
                         items.push({ icon: 'upload', label: 'Upload Image', action: `window.treeManager.uploadToFolder('${item.path}')` });
+                    } else if (/\.(png|jpg|jpeg|gif|svg|webp)$/i.test(item.name)) {
+                        items.push({ icon: 'copy', label: 'Copy Figure Tag', action: `copyFigureTag('${item.path}')` });
                     }
                     window.contextMenu.show(e, items);
                 };
@@ -1047,6 +1049,19 @@ async def editor_index():
             const prefix = '#'.repeat(level) + ' ';
             const cleaned = line.replace(/^#+\s*/, '');
             cm.replaceRange(prefix + cleaned, {line: cursor.line, ch: 0}, {line: cursor.line, ch: line.length});
+        }
+
+        function copyFigureTag(path) {
+            const tag = `::: figure\nsrc: ${path}\ncaption: Deskripsi Gambar\n:::`;
+            navigator.clipboard.writeText(tag).then(() => {
+                const status = document.getElementById('save-status');
+                if (status) {
+                    status.innerText = 'Copied Figure Tag!';
+                    setTimeout(() => status.innerText = '', 2000);
+                }
+            }).catch(err => {
+                alert('Failed to copy tag: ' + err);
+            });
         }
 
         async function runValidation() {
