@@ -1,0 +1,20 @@
+title: "Laporan Bug RPL - Sistem Informasi Silsilah Keluarga"
+author: "Author"
+theme: "default"
+accent_color: "#000000"
+font_family: "'Times New Roman', serif"
+font_size: "12pt"
+
+# Layout Standar Indonesia (4-4-3-3)
+margin_top: "3cm"
+margin_bottom: "3cm"
+margin_left: "4cm"
+margin_right: "3cm"
+line_spacing: 1.5
+paragraph_spacing: "1em"
+heading_spacing: "1em"
+first_line_indent: "1cm"
+list_indent: "1cm"
+text_align: "justify"
+heading_align: "center"
+page_number_style: "decimal"
