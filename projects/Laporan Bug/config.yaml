@@ -1,12 +1,12 @@
 title: "Laporan Bug RPL - Sistem Informasi Silsilah Keluarga"
-author: "Author"
+author: "Luiz Garvincent"
 theme: "default"
 accent_color: "#000000"
 font_family: "'Times New Roman', serif"
 font_size: "12pt"
 
 # Layout Standar Indonesia (4-4-3-3)
-margin_top: "3cm"
+margin_top: "4cm"
 margin_bottom: "3cm"
 margin_left: "4cm"
 margin_right: "3cm"
@@ -18,3 +18,12 @@ list_indent: "1cm"
 text_align: "justify"
 heading_align: "center"
 page_number_style: "decimal"
+
+# Custom CSS Global
+css: |
+  h1, h2, h3, p { font-size: 12pt; margin-bottom:0px}
+  p { color: #333; }
+  b { color: var(--accent-color); }
+  img { max-width: 100%; max-height: 200pt; object-fit: contain; }
+  code {font-size:10pt}
+  .glide-li {margin-bottom:0px}

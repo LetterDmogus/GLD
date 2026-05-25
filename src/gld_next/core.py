@@ -79,12 +79,24 @@ class Project:
     def _process_directives(self, content: str, chapter_num: Optional[int] = None, is_preview: bool = False) -> str:
         import re
         
+        # Custom List Item Handler (GLIDE-LI)
+        # This bypasses Markdown's fickle indentation-based list logic.
+        # It turns "1. Item" into a stable HTML block.
+        def repl_custom_li(match):
+            num = match.group(1)
+            text = match.group(2)
+            return f'<div class="glide-li"><span class="li-num">{num}.</span><div class="li-content">{text}</div></div>'
+
+        # We apply this BEFORE other directives so they don't get mixed up
+        content = re.sub(r'^(\d+)\.\s+(.*)$', repl_custom_li, content, flags=re.MULTILINE)
+
         # Figure Counter (State within this section processing)
         self._fig_count = 0
 
         # Handle ::: figure
         def repl_figure(match):
-            inner = match.group(1).strip()
+            indent = match.group(1) or ""
+            inner = match.group(2).strip()
             # Simple line-based parser for figure attributes
             data = {}
             for line in inner.split('\n'):
@@ -100,13 +112,14 @@ class Project:
             if not src.startswith(('http', 'https', '/')):
                 # If we are in preview mode, ensure path points to /api/assets/
                 if is_preview:
-                    # If it already has images/ prefix, don't add it again to the asset path
                     src = f"/api/assets/{src}"
             
             self._fig_count += 1
             label = f"Gambar {chapter_num}.{self._fig_count}" if chapter_num else f"Gambar {self._fig_count}"
             fig_id = f"fig-{chapter_num}-{self._fig_count}" if chapter_num else f"fig-{self._fig_count}"
             
+            # NOTE: We do NOT prepend the indent to the HTML. 
+            # If HTML is indented by 4 spaces, Markdown treats it as a code block.
             return f"""
 <div class="figure-container" id="{fig_id}">
     <img src="{src}" alt="{caption}">
@@ -114,9 +127,8 @@ class Project:
 </div>
 """
 
-        # Make is_preview available to repl_figure via closure
-        # Wait, I need to pass is_preview to _process_directives
-        content = re.sub(r'::: figure\s*\n(.*?)\n:::', repl_figure, content, flags=re.DOTALL)
+        # Updated regex to capture optional leading indentation
+        content = re.sub(r'^([ \t]*)::: figure\s*\n(.*?)\n\1:::', repl_figure, content, flags=re.DOTALL | re.MULTILINE)
 
         # Handle ::: container directives
         def repl_container(match):
@@ -343,7 +355,7 @@ class Project:
 
         # In Theme Engine, layout.html is always the entry point for a theme
         template = template_env.get_template("layout.html")
-        return template.render(
+        rendered_html = template.render(
             config=self.config,
             sections=sections,
             toc_data=toc_data,
@@ -353,3 +365,17 @@ class Project:
             project_dir=self.project_dir.as_posix(),
             is_preview=is_preview
         )
+
+        # Fix relative image paths for preview mode in standard Markdown images ![]()
+        if is_preview:
+            # Match <img src="relative/path"> but skip ones already pointing to /api/assets/ or absolute URLs
+            def fix_img_src(match):
+                full_tag = match.group(0)
+                src = match.group(1)
+                if src.startswith(('http', 'https', '/', 'data:')):
+                    return full_tag
+                return full_tag.replace(f'src="{src}"', f'src="/api/assets/{src}"')
+            
+            rendered_html = re.sub(r'<img\s+[^>]*?src=["\'](.*?)["\']', fix_img_src, rendered_html)
+
+        return rendered_html

@@ -470,9 +470,39 @@ async def editor_index():
         .modal-content { background-color: #282a36; margin: 5% auto; padding: 20px; border: 1px solid #44475a; width: 80%; max-width: 900px; border-radius: 8px; max-height: 85vh; overflow-y: auto; position: relative; }
         .close { color: #6272a4; float: right; font-size: 28px; font-weight: bold; cursor: pointer; }
         .close:hover { color: #ff79c6; }
+
+        /* Build Overlay */
+        #build-overlay {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0, 0, 0, 0.85);
+            z-index: 999999;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            color: #f8f8f2;
+            backdrop-filter: blur(5px);
+        }
+        .spinner {
+            width: 50px; height: 50px;
+            border: 5px solid #44475a;
+            border-top: 5px solid #ff79c6;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-bottom: 20px;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        .build-text { font-size: 18px; font-weight: bold; letter-spacing: 1px; }
+        .build-subtext { font-size: 12px; color: #6272a4; margin-top: 10px; }
     </style>
 </head>
 <body>
+    <div id="build-overlay">
+        <div class="spinner"></div>
+        <div class="build-text">GENERATING PDF DOCUMENT</div>
+        <div id="build-progress" class="build-subtext">Initializing WeasyPrint Engine...</div>
+    </div>
     <div id="help-modal">
         <div class="modal-content">
             <span class="close" onclick="closeHelp()">&times;</span>
@@ -501,6 +531,7 @@ async def editor_index():
                 <div class="section-title" style="display: flex; justify-content: space-between; align-items: center;">
                     <span>Explorer</span>
                     <div style="display: flex; gap: 2px;">
+                        <button class="btn btn-icon" onclick="window.treeManager.load()" title="Refresh Explorer"><i data-lucide="rotate-cw"></i></button>
                         <button class="btn btn-icon" onclick="window.treeManager.createItem('', false)" title="New File"><i data-lucide="file-plus"></i></button>
                         <button class="btn btn-icon" onclick="window.treeManager.createItem('', true)" title="New Folder"><i data-lucide="folder-plus"></i></button>
                     </div>
@@ -899,6 +930,10 @@ async def editor_index():
                         e.preventDefault();
                         saveFile();
                     }
+                    if ((e.ctrlKey || e.metaKey) && e.key === 'r') {
+                        e.preventDefault();
+                        if (activeFile) loadFile(activeFile);
+                    }
                     if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === 'B') {
                         e.preventDefault();
                         buildPDF();
@@ -918,13 +953,11 @@ async def editor_index():
 
                 editor.on('change', () => {
                     if (activeFile) {
-                        if (window.tabManager.activeTab) {
+                        if (window.tabManager.activeTab && !window.tabManager.activeTab.isModified) {
                             window.tabManager.activeTab.isModified = true;
                             window.tabManager.renderTabs();
                         }
-                        clearTimeout(saveTimeout);
-                        document.getElementById('save-status').innerText = 'Typing...';
-                        saveTimeout = setTimeout(saveFile, 1000);
+                        document.getElementById('save-status').innerText = 'Unsaved changes';
                     }
                 });
 
@@ -1170,60 +1203,59 @@ async def editor_index():
         }
 
         async function buildPDF() {
+            const overlay = document.getElementById('build-overlay');
+            const progress = document.getElementById('build-progress');
             const btn = document.querySelector('button[title="Build PDF Document"]');
             const originalText = btn.innerHTML;
-            btn.innerHTML = '<span>Building...</span>';
-            btn.disabled = true;
-            
+
             try {
                 let outputPath = null;
-                
+
                 // Check if running in pywebview to use native Save As dialog
                 if (window.pywebview && window.pywebview.api && window.pywebview.api.save_as_dialog) {
-                    console.log("Glide: Calling native save_as_dialog...");
                     const result = await window.pywebview.api.save_as_dialog();
-                    console.log("Glide: Native dialog returned:", result, "Type:", typeof result);
-                    
-                    if (!result) {
-                        console.log("Glide: User cancelled save dialog.");
-                        btn.innerHTML = originalText;
-                        btn.disabled = false;
-                        lucide.createIcons();
-                        return;
-                    }
-                    
-                    // pywebview might return a tuple/list represented as an array in JS
+                    if (!result) return;
+
                     if (Array.isArray(result) && result.length > 0) {
                         outputPath = String(result[0]);
                     } else {
                         outputPath = String(result);
                     }
-                    console.log("Glide: Final resolved outputPath:", outputPath);
                 }
-                
-                console.log("Glide: Sending build request with path:", outputPath);
-                const res = await fetch('/api/build', { 
+
+                // Show Overlay
+                overlay.style.display = 'flex';
+                btn.disabled = true;
+                progress.innerText = 'Initializing WeasyPrint Engine...';
+
+                setTimeout(() => { if (overlay.style.display === 'flex') progress.innerText = 'Processing Markdown & Layouts...'; }, 1000);
+                setTimeout(() => { if (overlay.style.display === 'flex') progress.innerText = 'Generating PDF (this may take a while)...'; }, 2500);
+
+                const res = await fetch('/api/build', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ output_path: outputPath })
                 });
                 const data = await res.json();
-                
+
                 if (res.ok) {
-                    alert('Success! PDF generated at:\n' + data.path);
+                    progress.innerText = 'Success! Document ready.';
+                    setTimeout(() => { 
+                        overlay.style.display = 'none';
+                        alert('Success! PDF generated at:\n' + data.path);
+                    }, 500);
                 } else {
                     throw new Error(data.detail || 'Build failed');
                 }
             } catch (e) {
+                overlay.style.display = 'none';
                 alert('Build Error: ' + e.message);
-                console.error("Glide: Build failed:", e);
             } finally {
-                btn.innerHTML = originalText;
                 btn.disabled = false;
+                btn.innerHTML = originalText;
                 lucide.createIcons();
             }
         }
-
         function refreshPreview() {
             document.getElementById('preview-iframe').contentWindow.location.reload();
         }

@@ -55,10 +55,10 @@
             .run-footer-empty { position: running(footer-center); display: block; height: 10pt; }
 
             .run-header-num { position: running(header-right); display: block; text-align: right; }
-            .run-header-num::before { content: counter(page, {{ config.page_number_style }}); font-family: var(--font-family); font-size: 11pt; }
+            .run-header-num::before { content: counter(page, {{ config.page_number_style }}); font-family: var(--font-family); font-size: 12pt; }
 
             .run-footer-num { position: running(footer-center); display: block; text-align: center; }
-            .run-footer-num::before { content: counter(page, {{ config.page_number_style }}); font-family: var(--font-family); font-size: 11pt; }
+            .run-footer-num::before { content: counter(page, {{ config.page_number_style }}); font-family: var(--font-family); font-size: 12pt; }
         }
 
         /* --- SCREEN STYLES (Web Preview) --- */
@@ -277,7 +277,26 @@
         }
 
         img { max-width: 100%; height: auto; display: block; margin: 1em auto; }
-        .figure-caption { text-align: center; font-style: italic; font-size: 10pt; margin-top: -5pt; margin-bottom: 15pt; }
+        .figure-caption { text-align: center; font-style: italic; font-size: 12pt; margin-top: -5pt; margin-bottom: 15pt; }
+
+        /* Glide Custom Lists (Independent from MD List Engine) */
+        .glide-li {
+            display: flex;
+            gap: 0;
+            margin-bottom: calc(var(--p-spacing) / 2);
+            align-items: flex-start;
+        }
+        .li-num {
+            min-width: var(--list-indent);
+            flex-shrink: 0;
+            text-align: left;
+            display: inline-block;
+        }
+        .li-content {
+            flex-grow: 1;
+            text-align: var(--text-align);
+        }
+        .li-content p { margin: 0; }
 
         /* Global Custom CSS from Config */
         {{ config.css | safe }}

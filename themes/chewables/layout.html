@@ -35,59 +35,36 @@
                 margin: {{ config.margin_top }} {{ config.margin_right }} {{ config.margin_bottom }} {{ config.margin_left }};
             }
             
-            /* Specific section overrides */
             {% for section in sections %}
             .section-{{ loop.index }} {
-                page: p{{ loop.index }};
+                break-before: page;
                 line-height: {{ section.metadata.get('line_spacing', config.line_spacing) }};
-            }
-            
-            @page p{{ loop.index }} {
-                margin: {{ section.metadata.get('margin_top', config.margin_top) }} 
-                        {{ section.metadata.get('margin_right', config.margin_right) }} 
-                        {{ section.metadata.get('margin_bottom', config.margin_bottom) }} 
-                        {{ section.metadata.get('margin_left', config.margin_left) }};
-                
-                {% set pattern = section.metadata.get('page_pattern', '') %}
-                {% if not pattern %}
-                    {% if section.metadata.layout == 'cover' %}{% set pattern = 'none' %}
-                    {% elif section.metadata.layout == 'front' %}{% set pattern = 'center' %}
-                    {% else %}{% set pattern = 'formal' %}{% endif %}
-                {% endif %}
-
-                {% if pattern == 'center' %}
-                    @bottom-center {
-                        content: counter(page, {{ section.metadata.get('page_style', config.page_number_style) }});
-                        font-family: var(--font-family);
-                        font-size: 12pt;
-                    }
-                {% elif pattern == 'formal' %}
-                    /* Default for pages 2+ : Top Right */
-                    @top-right {
-                        content: counter(page, {{ section.metadata.get('page_style', config.page_number_style) }});
-                        font-family: var(--font-family);
-                        font-size: 12pt;
-                    }
-                    /* Override for First Page: Bottom Center */
-                    &:first {
-                        @top-right { content: none; }
-                        @bottom-center {
-                            content: counter(page, {{ section.metadata.get('page_style', config.page_number_style) }});
-                            font-family: var(--font-family);
-                            font-size: 12pt;
-                        }
-                    }
-                {% endif %}
             }
             {% endfor %}
             
-            .section-break { page-break-before: always; }
+            @page {
+                @top-right {
+                    content: element(header-right, first);
+                }
+                @bottom-center {
+                    content: element(footer-center, first);
+                }
+            }
+
+            .run-header-empty { position: running(header-right); display: block; height: 10pt; }
+            .run-footer-empty { position: running(footer-center); display: block; height: 10pt; }
+
+            .run-header-num { position: running(header-right); display: block; text-align: right; }
+            .run-header-num::before { content: counter(page, {{ config.page_number_style }}); font-family: var(--font-family); font-size: 11pt; }
+
+            .run-footer-num { position: running(footer-center); display: block; text-align: center; }
+            .run-footer-num::before { content: counter(page, {{ config.page_number_style }}); font-family: var(--font-family); font-size: 11pt; }
         }
 
         /* --- SCREEN STYLES (Web Preview) --- */
         @media screen {
             body {
-                background: linear-gradient(266deg,rgba(255, 224, 241, 1) 0%, rgba(255, 255, 255, 1) 100%);
+                background: #525659;
                 display: flex;
                 flex-direction: column;
                 align-items: center;
@@ -103,7 +80,7 @@
                 }
             }
             .section {
-                background-color: linear-gradient(266deg,rgba(255, 224, 241, 1) 0%, rgba(255, 255, 255, 1) 100%);
+                background-color: white;
                 background-image: 
                     linear-gradient(to bottom, transparent 296.8mm, rgba(255,0,0,0.1) 296.8mm, rgba(255,0,0,0.1) 297mm);
                 background-size: 100% 297mm;
@@ -141,7 +118,7 @@
             font-family: var(--font-family);
             line-height: var(--line-spacing);
             font-size: var(--font-size);
-            color: #e86bc5;
+            color: #000000;
         }
 
         /* Alignment Utilities */
@@ -223,6 +200,25 @@
             font-style: italic;
         }
         
+        /* Tables */
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: var(--p-spacing);
+            font-size: 11pt;
+        }
+        th, td {
+            border: 1px solid #000;
+            padding: 6pt 8pt;
+            text-align: left;
+            vertical-align: top;
+        }
+        th {
+            background-color: #f2f2f2;
+            font-weight: bold;
+            text-align: center;
+        }
+        
         /* Table of Contents (TOC) */
         .toc h1 { text-align: center; text-transform: uppercase; margin-bottom: 20pt; }
         .toc ul { list-style: none; padding-left: 0; }
@@ -289,6 +285,13 @@
 </head>
 <body>
     {% for section in sections %}
+        {% set pattern = section.metadata.get('page_pattern', '') %}
+        {% if not pattern %}
+            {% if section.metadata.layout == 'cover' %}{% set pattern = 'none' %}
+            {% elif section.metadata.layout == 'front' %}{% set pattern = 'center' %}
+            {% else %}{% set pattern = 'formal' %}{% endif %}
+        {% endif %}
+        
         {% if section.metadata.css %}
         <style>
             /* Scoped CSS for this section only */
@@ -310,9 +313,41 @@
                     --first-line-indent: {{ section.metadata.get('first_line_indent', config.first_line_indent) }};
                     --list-indent: {{ section.metadata.get('list_indent', config.list_indent) }};">
             
+            <!-- Running elements for dynamic page numbering -->
+            {% if pattern == 'formal' %}
+            <div class="run-header-empty"></div>
+            <div class="run-footer-num"></div>
+            <div class="run-header-num"></div>
+            <div class="run-footer-empty"></div>
+            {% elif pattern == 'center' %}
+            <div class="run-header-empty"></div>
+            <div class="run-footer-num"></div>
+            {% else %}
+            <div class="run-header-empty"></div>
+            <div class="run-footer-empty"></div>
+            {% endif %}
+
+            {# Prepare TOF HTML #}
+            {% set tof_html %}
+                <div class="toc">
+                    <ul>
+                        {% for item in tof_data %}
+                        <li class="toc-h2">
+                            <a href="#{{ item.id }}">
+                                <span class="toc-text">{{ item.label }}: {{ item.caption }}</span>
+                                <span class="toc-leader"></span>
+                                <span class="page-num" href="#{{ item.id }}"></span>
+                            </a>
+                        </li>
+                        {% endfor %}
+                    </ul>
+                </div>
+            {% endset %}
+
             {# Render content with replacements #}
             {{ section.content_html 
                 | replace("[[TOC]]", toc_html) 
+                | replace("[[TOF]]", tof_html) 
                 | replace("[[BIBLIOGRAPHY]]", bibliography_html) 
                 | safe 
             }}
