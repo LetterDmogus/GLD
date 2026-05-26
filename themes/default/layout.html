@@ -59,6 +59,17 @@
 
             .run-footer-num { position: running(footer-center); display: block; text-align: center; }
             .run-footer-num::before { content: counter(page, {{ config.page_number_style }}); font-family: var(--font-family); font-size: 12pt; }
+
+            /* Roman numerals for front matter */
+            .section-front .run-header-num::before,
+            .section-front .run-footer-num::before {
+                content: counter(page, lower-roman);
+            }
+
+            /* Reset page counter for main content */
+            .reset-page {
+                counter-reset: page 1;
+            }
         }
 
         /* --- SCREEN STYLES (Web Preview) --- */
@@ -303,14 +314,25 @@
     </style>
 </head>
 <body>
+    {% set ns = namespace(front_started=false, main_started=false) %}
     {% for section in sections %}
+        {% set layout = section.metadata.layout %}
         {% set pattern = section.metadata.get('page_pattern', '') %}
         {% if not pattern %}
-            {% if section.metadata.layout == 'cover' %}{% set pattern = 'none' %}
-            {% elif section.metadata.layout == 'front' %}{% set pattern = 'center' %}
+            {% if layout == 'cover' %}{% set pattern = 'none' %}
+            {% elif layout == 'front' %}{% set pattern = 'center' %}
             {% else %}{% set pattern = 'formal' %}{% endif %}
         {% endif %}
         
+        {% set reset_class = "" %}
+        {% if layout == 'front' and not ns.front_started %}
+            {% set reset_class = "reset-page" %}
+            {% set ns.front_started = true %}
+        {% elif layout not in ['cover', 'front'] and not ns.main_started %}
+            {% set reset_class = "reset-page" %}
+            {% set ns.main_started = true %}
+        {% endif %}
+
         {% if section.metadata.css %}
         <style>
             /* Scoped CSS for this section only */
@@ -319,7 +341,7 @@
             }
         </style>
         {% endif %}
-        <div class="section section-{{ section.layout }} section-{{ loop.index }} section-id-{{ loop.index }} {% if not loop.first %}section-break{% endif %}"
+        <div class="section section-{{ section.layout }} section-{{ loop.index }} section-id-{{ loop.index }} {{ reset_class }} {% if not loop.first %}section-break{% endif %}"
              style="--m-top: {{ section.metadata.get('margin_top', config.margin_top) }}; 
                     --m-bottom: {{ section.metadata.get('margin_bottom', config.margin_bottom) }};
                     --m-left: {{ section.metadata.get('margin_left', config.margin_left) }};

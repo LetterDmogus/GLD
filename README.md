@@ -39,7 +39,7 @@ python3 gld.py build projects/nama-project
 
 ### 4. Live Preview (Dev Mode)
 ```bash
-python3 gld.py dev projects/nama-project
+python3 glide_gui.py --server --no-browser
 ```
 Buka `http://localhost:8000` di browser.
 
