@@ -172,30 +172,34 @@ async def get_help():
     doc_path = Path("docs/DOCUMENTATION.md")
     if not doc_path.exists():
         return {"html": "Documentation not found."}
-    
     project = Project(utils_server.PROJECT_DIR)
-    html = project.markdown(doc_path.read_text(encoding="utf-8"))
-    return {"html": html}
+    return {"html": project.markdown(doc_path.read_text(encoding="utf-8"))}
+
+@router.get("/api/docs/config")
+async def get_doc_config():
+    p = Path("docs/CONFIG.md")
+    project = Project(utils_server.PROJECT_DIR)
+    return {"html": project.markdown(p.read_text(encoding="utf-8")) if p.exists() else "Not found."}
+
+@router.get("/api/docs/design")
+async def get_doc_design():
+    p = Path("docs/DESIGN.md")
+    project = Project(utils_server.PROJECT_DIR)
+    return {"html": project.markdown(p.read_text(encoding="utf-8")) if p.exists() else "Not found."}
+
+@router.get("/api/docs/tables")
+async def get_doc_tables():
+    p = Path("docs/TABLES.md")
+    project = Project(utils_server.PROJECT_DIR)
+    return {"html": project.markdown(p.read_text(encoding="utf-8")) if p.exists() else "Not found."}
 
 @router.get("/api/shortcuts")
 async def get_shortcuts():
     doc_path = Path("docs/SHORTCUTS.md")
     if not doc_path.exists():
         return {"html": "Shortcut file not found."}
-    
     project = Project(utils_server.PROJECT_DIR)
-    html = project.markdown(doc_path.read_text(encoding="utf-8"))
-    return {"html": html}
-
-@router.get("/api/theme")
-async def get_theme():
-    doc_path = Path("docs/THEMING.md")
-    if not doc_path.exists():
-        return {"html": "Theming guide not found."}
-    
-    project = Project(utils_server.PROJECT_DIR)
-    html = project.markdown(doc_path.read_text(encoding="utf-8"))
-    return {"html": html}
+    return {"html": project.markdown(doc_path.read_text(encoding="utf-8"))}
 
 @router.get("/api/validate")
 async def validate_api():

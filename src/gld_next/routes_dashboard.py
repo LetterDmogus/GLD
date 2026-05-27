@@ -120,7 +120,12 @@ async def create_project(body: dict):
     
     # Create sample config
     with open(target_dir / "config.yaml", "w") as f:
-        f.write(f"title: \"{name}\"\nauthor: \"Author\"\n")
+        f.write(f"title: \"{name}\"\n")
+        f.write("author: \"Author\"\n")
+        f.write("show_total_pages: false\n")
+        f.write("subject: \"\"\n")
+        f.write("keywords: \"\"\n")
+        f.write("watermark: \"\"\n")
         
     # Create sample section
     with open(target_dir / "sections" / "01-pendahuluan.md", "w") as f:
@@ -128,9 +133,13 @@ async def create_project(body: dict):
 
     if agent_boost:
         base_dir = Path(__file__).parent.parent.parent.resolve()
-        template_path = base_dir / "docs" / "agent_bootstrap" / "GLIDE_AI.md"
-        if template_path.exists():
-            shutil.copy(template_path, target_dir / "GLIDE_AI.md")
+        skill_template_dir = base_dir / "docs" / "skills" / "glide-boost"
+        target_skill_dir = target_dir / ".agents" / "skills" / "glide-boost"
+        
+        if skill_template_dir.exists():
+            target_skill_dir.mkdir(parents=True, exist_ok=True)
+            # Copy SKILL.md and references folder
+            shutil.copytree(skill_template_dir, target_skill_dir, dirs_exist_ok=True)
         
     return {"status": "ok", "name": safe_name}
 

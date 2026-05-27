@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "src"))
 from gld_next.renderer import PDFRenderer
 from gld_next.core import Project
 
-def cmd_init(project_dir: Path):
+def cmd_init(project_dir: Path, agent_boost: bool = True):
     project_dir.mkdir(parents=True, exist_ok=True)
     (project_dir / "sections").mkdir(exist_ok=True)
     (project_dir / "images").mkdir(exist_ok=True)
@@ -41,6 +41,12 @@ def cmd_init(project_dir: Path):
         f.write("  /* b { color: var(--accent-color); } */\n")
         f.write("\n# Penomoran Halaman\n")
         f.write("page_number_style: \"decimal\" # decimal, lower-roman, upper-roman\n")
+        f.write("show_total_pages: false      # Tampilkan 'Halaman X / Y'\n")
+        
+        f.write("\n# PDF Enhancements (Professional)\n")
+        f.write("subject: \"\"                 # Subjek dokumen (Metadata)\n")
+        f.write("keywords: \"\"                # Kata kunci (Metadata)\n")
+        f.write("watermark: \"\"               # Teks watermark atau 'logo:images/logo.png'\n")
         
     # Create sample cover
     with open(project_dir / "cover.md", "w") as f:
@@ -49,6 +55,37 @@ def cmd_init(project_dir: Path):
     # Create sample section
     with open(project_dir / "sections" / "01-pendahuluan.md", "w") as f:
         f.write("---\ntitle: \"Pendahuluan\"\n---\n\n# BAB 1: Pendahuluan\n\nIni adalah isi pendahuluan.")
+
+    # --- AGENT SKILLS & BOOTSTRAP ---
+    glide_engine_path = Path(__file__).resolve()
+    # --- AGENT SKILLS & BOOTSTRAP ---
+    glide_engine_path = Path(__file__).resolve()
+    glide_root = glide_engine_path.parent
+    skill_template_dir = glide_root / "docs" / "skills" / "glide-boost"
+
+    # Smart Venv Detection
+    glide_venv_python = glide_root / ".venv" / "bin" / "python"
+    if not glide_venv_python.exists():
+        glide_venv_python = Path(sys.executable).resolve()
+
+    if agent_boost:
+        import shutil
+        # Create .agents/skills/glide-boost structure
+        target_skill_dir = project_dir / ".agents" / "skills" / "glide-boost"
+        if skill_template_dir.exists():
+            target_skill_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(skill_template_dir, target_skill_dir, dirs_exist_ok=True)
+
+    # Create a tiny proxy script 'glide.py' for easy access by agents
+    with open(project_dir / "glide.py", "w") as f:
+
+        f.write("import os, sys, subprocess\n")
+        f.write(f"GLIDE_PYTHON = r'{glide_venv_python}'\n")
+        f.write(f"GLIDE_ENGINE = r'{glide_engine_path}'\n")
+        f.write("if __name__ == '__main__':\n")
+        f.write("    # Forward all arguments to the engine using the correct venv python\n")
+        f.write("    cmd = [GLIDE_PYTHON, GLIDE_ENGINE] + sys.argv[1:]\n")
+        f.write("    subprocess.run(cmd)\n")
 
     print(f"Project initialized at {project_dir}")
 
@@ -74,18 +111,26 @@ def cmd_dev(project_dir: Path):
     from gld_next.server import start_server
     start_server(project_dir)
 
+def cmd_boost(project_dir: Path):
+    from gld_next.boost import start_boost
+    start_boost(project_dir)
+
 def main():
     parser = argparse.ArgumentParser(description="GLD Next - Markdown to PDF Framework")
     sub = parser.add_subparsers(dest="command", required=True)
     
     p_init = sub.add_parser("init", help="Initialize a new project")
     p_init.add_argument("project_dir", type=Path)
+    p_init.add_argument("--no-agent-boost", action="store_false", dest="agent_boost", default=True, help="Disable Agent Boost (Skills) during initialization")
     
     p_build = sub.add_parser("build", help="Build PDF from project")
     p_build.add_argument("project_dir", type=Path)
     
     p_dev = sub.add_parser("dev", help="Start live preview server")
     p_dev.add_argument("project_dir", type=Path)
+
+    p_boost = sub.add_parser("boost", help="Start GL-BOOST MCP server for AI Agents")
+    p_boost.add_argument("project_dir", type=Path)
     
     args = parser.parse_args()
     
@@ -101,11 +146,13 @@ def main():
             return 1
     
     if args.command == "init":
-        cmd_init(args.project_dir)
+        cmd_init(args.project_dir, agent_boost=args.agent_boost)
     elif args.command == "build":
         raise SystemExit(cmd_build(project_dir))
     elif args.command == "dev":
         cmd_dev(project_dir)
+    elif args.command == "boost":
+        cmd_boost(project_dir)
 
 if __name__ == "__main__":
     main()

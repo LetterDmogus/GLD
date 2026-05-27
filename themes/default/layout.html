@@ -35,14 +35,34 @@
                 margin: {{ config.margin_top }} {{ config.margin_right }} {{ config.margin_bottom }} {{ config.margin_left }};
             }
             
-            {% for section in sections %}
-            .section-{{ loop.index }} {
-                break-before: page;
-                line-height: {{ section.metadata.get('line_spacing', config.line_spacing) }};
+            /* Define Named Pages */
+            @page cover {
+                @top-right { content: none; }
+                @bottom-center { content: none; }
             }
-            {% endfor %}
-            
-            @page {
+            @page front {
+                @bottom-center { content: element(footer-center, first); }
+            }
+            @page main {
+                @top-right { content: element(header-right, first); }
+                @bottom-center { content: element(footer-center, first); }
+            }
+
+        /* Assign sections to named pages (Now applying to groups) */
+        .group-cover { page: cover; }
+        .group-front { page: front; {% if not clean_pagination %}counter-set: page 0;{% endif %} }
+        .group-main { page: main; {% if not clean_pagination %}counter-set: page 0;{% endif %} }
+        
+        .section-break { break-before: always; }
+
+        {% for section in sections %}
+        .section-{{ loop.index }} {
+            line-height: {{ section.metadata.get('line_spacing', config.line_spacing) }};
+        }
+        {% endfor %}
+
+            {% if not clean_pagination %}
+            @page :not(cover) {
                 @top-right {
                     content: element(header-right, first);
                 }
@@ -50,25 +70,26 @@
                     content: element(footer-center, first);
                 }
             }
+            {% else %}
+            @page :not(cover) {
+                @top-right { content: none; }
+                @bottom-center { content: none; }
+            }
+            {% endif %}
 
             .run-header-empty { position: running(header-right); display: block; height: 10pt; }
             .run-footer-empty { position: running(footer-center); display: block; height: 10pt; }
 
             .run-header-num { position: running(header-right); display: block; text-align: right; }
-            .run-header-num::before { content: counter(page, {{ config.page_number_style }}); font-family: var(--font-family); font-size: 12pt; }
+            .run-header-num::before { content: {% if not clean_pagination %}counter(page, {{ config.page_number_style }}){% else %}none{% endif %}; font-family: var(--font-family); font-size: 12pt; }
 
             .run-footer-num { position: running(footer-center); display: block; text-align: center; }
-            .run-footer-num::before { content: counter(page, {{ config.page_number_style }}); font-family: var(--font-family); font-size: 12pt; }
+            .run-footer-num::before { content: {% if not clean_pagination %}counter(page, {{ config.page_number_style }}){% else %}none{% endif %}; font-family: var(--font-family); font-size: 12pt; }
 
-            /* Roman numerals for front matter */
-            .section-front .run-header-num::before,
-            .section-front .run-footer-num::before {
-                content: counter(page, lower-roman);
-            }
-
-            /* Reset page counter for main content */
-            .reset-page {
-                counter-reset: page 1;
+            /* Roman numerals for front matter (forced) */
+            .group-front .run-header-num::before,
+            .group-front .run-footer-num::before {
+                content: {% if not clean_pagination %}counter(page, lower-roman){% else %}none{% endif %};
             }
         }
 
@@ -82,7 +103,6 @@
                 padding: 50px 0;
                 margin: 0;
                 transform-origin: top center;
-                /* Automatic scale to fit width - slightly smaller than 100% to show margins */
                 zoom: 0.85; 
             }
             @supports not (zoom: 0.85) {
@@ -92,37 +112,109 @@
             }
             .section {
                 background-color: white;
-                background-image: 
-                    linear-gradient(to bottom, transparent 296.8mm, rgba(255,0,0,0.1) 296.8mm, rgba(255,0,0,0.1) 297mm);
-                background-size: 100% 297mm;
                 width: var(--page-width);
                 min-height: var(--page-height);
-                
                 padding: var(--m-top) var(--m-right) var(--m-bottom) var(--m-left);
                 box-sizing: border-box;
-                margin-bottom: 50px; /* More spacing between sections */
-                box-shadow: 0 10px 30px rgba(0,0,0,0.4);
+                margin-bottom: 50px;
+                box-shadow: 0 0 25px rgba(0,0,0,0.5);
                 position: relative;
+                
+                /* Level Max: Realistic Page Cut & Footer Simulation */
+                background-image: 
+                    /* Page side label gutter */
+                    linear-gradient(to right, #fafafa 40pt, transparent 40pt),
+                    /* Accurate Page Break (Content limit at 29.7 - bottom margin) */
+                    repeating-linear-gradient(to bottom, 
+                        transparent 0, 
+                        transparent calc(297mm - var(--m-bottom)), 
+                        rgba(0,0,0,0.02) calc(297mm - var(--m-bottom)), 
+                        rgba(0,0,0,0.02) 297mm,
+                        #ddd 297mm, 
+                        #ddd 297.2mm);
+                background-size: 100% 100%, 100% 297.2mm;
             }
 
+            /* Visual Margin Indicators */
             .section::before {
+                display: none; 
+            }
+            
+            /* Guideline Boxes */
+            .section::after {
                 content: "";
                 position: absolute;
                 top: var(--m-top); left: var(--m-left); right: var(--m-right); bottom: var(--m-bottom);
-                border: 1px dashed rgba(0,0,0,0.05);
+                border: 1px dashed rgba(66, 133, 244, 0.7);
                 pointer-events: none;
                 z-index: 10;
             }
-            
-            .section::after {
-                content: "--- END OF SECTION ---";
-                display: block;
-                text-align: center;
-                font-size: 10pt;
-                color: #aaa;
-                margin-top: 2em;
+
+            /* Rulers with Numbers (Level Max) */
+            .ruler-h {
+                position: absolute;
+                top: -25px; left: 0; width: 100%; height: 20px;
+                background: #e0e0e0;
+                border: 1px solid #ccc;
+                box-sizing: border-box;
+                display: flex;
+                align-items: center;
+                font-size: 7px;
+                color: #666;
+                padding-left: 0.85cm;
+                background-image: 
+                    linear-gradient(to right, #bdbdbd var(--m-left), transparent var(--m-left)),
+                    linear-gradient(to left, #bdbdbd var(--m-right), transparent var(--m-right)),
+                    repeating-linear-gradient(to right, transparent 0, transparent 0.9cm, #888 0.9cm, #888 1cm);
+                z-index: 100;
             }
-        }
+            .ruler-h::after {
+                content: "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20";
+                word-spacing: 0.73cm;
+                letter-spacing: 1px;
+            }
+
+            .ruler-v {
+                position: absolute;
+                top: 0; left: -25px; width: 20px; height: 100%;
+                background: #e0e0e0;
+                border: 1px solid #ccc;
+                box-sizing: border-box;
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                font-size: 7px;
+                color: #666;
+                padding-top: 0.85cm;
+                background-image: 
+                    linear-gradient(to bottom, #bdbdbd var(--m-top), transparent var(--m-top)),
+                    linear-gradient(to top, #bdbdbd var(--m-bottom), transparent var(--m-bottom)),
+                    repeating-linear-gradient(to bottom, transparent 0, transparent 0.9cm, #888 0.9cm, #888 1cm);
+                z-index: 100;
+            }
+            .ruler-v::after {
+                content: "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26";
+                writing-mode: vertical-rl;
+                text-orientation: upright;
+                line-height: 1.05cm;
+            }
+
+            /* Preview Watermark Simulation */
+            .preview-watermark {
+                position: absolute;
+                top: 50%; left: 50%;
+                transform: translate(-50%, -50%) rotate(-45deg);
+                font-size: 80pt;
+                font-weight: bold;
+                color: rgba(0,0,0,0.03);
+                white-space: nowrap;
+                pointer-events: none;
+                z-index: 0;
+                user-select: none;
+                text-transform: uppercase;
+            }
+            }
+
 
         /* --- COMMON CONTENT STYLES --- */
         body {
@@ -210,6 +302,107 @@
             margin: 1em 0;
             font-style: italic;
         }
+
+        /* Code Styles */
+        code {
+            font-family: 'Courier New', Courier, monospace;
+            background-color: #f4f4f4;
+            padding: 2pt 4pt;
+            border-radius: 3pt;
+            font-size: 0.95em;
+            color: #d63384;
+        }
+        
+        /* Dark Mode Code Blocks with Language Labels */
+        .code-wrapper {
+            position: relative;
+            background: #272822;
+            border-radius: 6pt;
+            margin-bottom: var(--p-spacing);
+            padding-top: 22pt;
+            overflow: hidden;
+            border: 1px solid #3e3e3e;
+        }
+
+        .code-wrapper::before {
+            content: attr(data-lang);
+            position: absolute;
+            top: 0; left: 0; right: 0;
+            height: 22pt;
+            background: #1e1e1e;
+            color: #aaa;
+            font-size: 8pt;
+            padding: 0 12pt;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            text-transform: uppercase;
+            font-weight: bold;
+            display: flex;
+            align-items: center;
+            border-bottom: 1px solid #333;
+        }
+
+        .code-wrapper .highlight {
+            background: transparent;
+            padding: 10pt 12pt;
+            margin: 0;
+        }
+
+        .code-wrapper pre {
+            background: transparent;
+            border: none;
+            padding: 0;
+            margin: 0;
+            color: #f8f8f2;
+            font-size: 10pt;
+            line-height: 1.5;
+            white-space: pre-wrap;
+        }
+        
+        /* Syntax Highlighting (Monokai-ish) */
+        .highlight .c { color: #959077 }
+        .highlight .k { color: #66d9ef }
+        .highlight .l { color: #ae81ff }
+        .highlight .n { color: #f8f8f2 }
+        .highlight .o { color: #ff4689 }
+        .highlight .p { color: #f8f8f2 }
+        .highlight .m { color: #ae81ff }
+        .highlight .s { color: #e6db74 }
+        .highlight .na { color: #a6e22e }
+        .highlight .nb { color: #f8f8f2 }
+        .highlight .nc { color: #a6e22e }
+        .highlight .nf { color: #a6e22e }
+        .highlight .nt { color: #ff4689 }
+        .highlight .nv { color: #f8f8f2 }
+        .highlight .kn { color: #ff4689 }
+        .highlight .fm { color: #a6e22e }
+        
+        /* Copy Button for Preview Only */
+        @media screen {
+            .code-wrapper .copy-btn {
+                position: absolute;
+                top: 4pt;
+                right: 6pt;
+                background: #444;
+                color: #fff;
+                border: none;
+                padding: 2pt 6pt;
+                font-size: 10px;
+                border-radius: 3pt;
+                cursor: pointer;
+                opacity: 0;
+                transition: opacity 0.2s;
+                z-index: 10;
+            }
+            .code-wrapper:hover .copy-btn {
+                opacity: 1;
+            }
+            .code-wrapper .copy-btn:hover {
+                background: var(--accent-color);
+            }
+        }
+        @media print {
+            .copy-btn { display: none; }
+        }
         
         /* Tables */
         table {
@@ -228,6 +421,32 @@
             background-color: #f2f2f2;
             font-weight: bold;
             text-align: center;
+        }
+
+        /* Field List Alignment (Biodata Style) */
+        .field-list {
+            width: 100%;
+            border: none !important;
+            margin-bottom: var(--p-spacing);
+            border-collapse: collapse;
+        }
+        .field-list td {
+            border: none !important;
+            padding: 2pt 0 !important;
+            vertical-align: top;
+            line-height: 1.5;
+            background: transparent !important;
+        }
+        .f-label {
+            width: 120pt;
+            white-space: nowrap;
+        }
+        .f-sep {
+            width: 15pt;
+            text-align: center;
+        }
+        .f-value {
+            text-align: justify;
         }
         
         /* Table of Contents (TOC) */
@@ -268,7 +487,11 @@
             min-width: 20pt;
         }
         .toc .page-num::after {
+            {% if not clean_pagination %}
             content: target-counter(attr(href), page);
+            {% else %}
+            content: "";
+            {% endif %}
         }
         
         /* Hierarchy Levels */
@@ -314,23 +537,33 @@
     </style>
 </head>
 <body>
-    {% set ns = namespace(front_started=false, main_started=false) %}
+    {% set ns = namespace(current_group='') %}
+    
     {% for section in sections %}
-        {% set layout = section.metadata.layout %}
+        {% set layout = section.metadata.get('layout', 'default') %}
+        
+        {# Tentukan grup dari layout ini #}
+        {% set group = 'main' %}
+        {% if layout == 'cover' %}
+            {% set group = 'cover' %}
+        {% elif layout == 'front' %}
+            {% set group = 'front' %}
+        {% endif %}
+
+        {# Jika grup berubah, tutup div sebelumnya (kecuali loop pertama) dan buka div grup baru #}
+        {% if ns.current_group != group %}
+            {% if not loop.first %}
+                </div> <!-- End group -->
+            {% endif %}
+            <div class="group-{{ group }}">
+            {% set ns.current_group = group %}
+        {% endif %}
+
         {% set pattern = section.metadata.get('page_pattern', '') %}
         {% if not pattern %}
             {% if layout == 'cover' %}{% set pattern = 'none' %}
             {% elif layout == 'front' %}{% set pattern = 'center' %}
             {% else %}{% set pattern = 'formal' %}{% endif %}
-        {% endif %}
-        
-        {% set reset_class = "" %}
-        {% if layout == 'front' and not ns.front_started %}
-            {% set reset_class = "reset-page" %}
-            {% set ns.front_started = true %}
-        {% elif layout not in ['cover', 'front'] and not ns.main_started %}
-            {% set reset_class = "reset-page" %}
-            {% set ns.main_started = true %}
         {% endif %}
 
         {% if section.metadata.css %}
@@ -341,7 +574,9 @@
             }
         </style>
         {% endif %}
-        <div class="section section-{{ section.layout }} section-{{ loop.index }} section-id-{{ loop.index }} {{ reset_class }} {% if not loop.first %}section-break{% endif %}"
+        
+        {# Kita tidak menaruh named page (.section-front dll) di sini lagi, kita ubah jadi kelas layout agar screen styling tetap aman #}
+        <div class="section section-layout-{{ layout }} section-{{ loop.index }} section-id-{{ loop.index }} {% if not loop.first %}section-break{% endif %}"
              style="--m-top: {{ section.metadata.get('margin_top', config.margin_top) }}; 
                     --m-bottom: {{ section.metadata.get('margin_bottom', config.margin_bottom) }};
                     --m-left: {{ section.metadata.get('margin_left', config.margin_left) }};
@@ -354,6 +589,14 @@
                     --first-line-indent: {{ section.metadata.get('first_line_indent', config.first_line_indent) }};
                     --list-indent: {{ section.metadata.get('list_indent', config.list_indent) }};">
             
+            {% if is_preview %}
+                <div class="ruler-h"></div>
+                <div class="ruler-v"></div>
+                {% if config.watermark %}
+                    <div class="preview-watermark">{{ config.watermark }}</div>
+                {% endif %}
+            {% endif %}
+
             <!-- Running elements for dynamic page numbering -->
             {% if pattern == 'formal' %}
             <div class="run-header-empty"></div>
@@ -394,5 +637,76 @@
             }}
         </div>
     {% endfor %}
+    {% if sections %}
+        </div> <!-- Close the final group div -->
+    {% endif %}
+    
+    <script>
+        // Only run in browser (Live Preview)
+        if (typeof window !== 'undefined' && window.document) {
+            // --- Copy Button ---
+            document.querySelectorAll('.code-wrapper').forEach(wrapper => {
+                const btn = document.createElement('button');
+                btn.className = 'copy-btn';
+                btn.innerText = 'Copy';
+                btn.onclick = () => {
+                    const code = wrapper.querySelector('pre').innerText;
+                    navigator.clipboard.writeText(code).then(() => {
+                        btn.innerText = 'Copied!';
+                        setTimeout(() => btn.innerText = 'Copy', 2000);
+                    });
+                };
+                wrapper.appendChild(btn);
+            });
+
+            // --- Navigation (Zoom & Pan) ---
+            let isPanning = false;
+            let startX, startY, scrollL, scrollT;
+
+            // 1. Zoom (Ctrl + Wheel)
+            window.addEventListener('wheel', (e) => {
+                if (e.ctrlKey) {
+                    e.preventDefault();
+                    if (window.parent && window.parent.updateZoom) {
+                        const delta = e.deltaY > 0 ? -5 : 5;
+                        // Use parent.currentZoom (now globally attached to window in editor.html)
+                        const current = window.parent.currentZoom || 100;
+                        const newVal = Math.min(200, Math.max(30, current + delta));
+                        window.parent.updateZoom(newVal, true);
+                    }
+                }
+            }, { passive: false });
+
+            // 2. Pan (Right Click Hold)
+            window.addEventListener('mousedown', (e) => {
+                if (e.button === 2) { // Right Click
+                    isPanning = true;
+                    startX = e.screenX; startY = e.screenY;
+                    scrollL = window.scrollX;
+                    scrollT = window.scrollY;
+                    document.body.style.cursor = 'grabbing';
+                    e.preventDefault();
+                }
+            });
+
+            window.addEventListener('mousemove', (e) => {
+                if (isPanning) {
+                    const dx = e.screenX - startX;
+                    const dy = e.screenY - startY;
+                    window.scrollTo(scrollL - dx, scrollT - dy);
+                }
+            });
+
+            window.addEventListener('mouseup', () => {
+                if (isPanning) {
+                    isPanning = false;
+                    document.body.style.cursor = 'default';
+                }
+            });
+
+            // Disable default context menu
+            window.addEventListener('contextmenu', e => e.preventDefault());
+        }
+    </script>
 </body>
 </html>

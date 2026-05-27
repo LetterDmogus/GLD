@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Glide Dashboard</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <script src="/static/libs/lucide/lucide.min.js"></script>
+    <style>
+        body { font-family: sans-serif; background: #191a21; color: #f8f8f2; padding: 40px; touch-action: pan-x pan-y; }
+        .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 30px; }
+        .project-card { background: #282a36; padding: 20px; border-radius: 8px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; border: 1px solid #44475a; }
+        .project-card:hover { border-color: #6272a4; }
+        .project-actions { display: flex; gap: 10px; align-items: center; }
+        button { background: #50fa7b; color: #282a36; border: none; padding: 8px 16px; border-radius: 4px; cursor: pointer; font-weight: bold; display: flex; align-items: center; gap: 8px; font-size: 13px; }
+        button:hover { background: #8be9fd; }
+        button.secondary { background: #44475a; color: #f8f8f2; }
+        button.danger { background: #ff5555; color: white; padding: 8px; }
+        button i, .project-card i { width: 14px; height: 14px; }
+        #import-input { display: none; }
+
+        /* Modal Styles */
+        #create-modal { display: none; position: fixed; z-index: 1000; left: 0; top: 0; width: 100%; height: 100%; background-color: rgba(0,0,0,0.7); }
+        .modal-content { background-color: #282a36; margin: 10% auto; padding: 30px; border: 1px solid #44475a; width: 90%; max-width: 400px; border-radius: 8px; position: relative; }
+        .modal-header { margin-bottom: 20px; }
+        .modal-header h2 { margin: 0; font-size: 18px; }
+        .form-group { margin-bottom: 20px; }
+        .form-group label { display: block; margin-bottom: 8px; font-size: 13px; color: #6272a4; }
+        .form-group input[type="text"] { width: 100%; padding: 10px; background: #191a21; border: 1px solid #44475a; color: #f8f8f2; border-radius: 4px; box-sizing: border-box; }
+        .form-group input[type="text"]:focus { border-color: #8be9fd; outline: none; }
+        .checkbox-group { display: flex; align-items: center; gap: 10px; font-size: 13px; cursor: pointer; }
+        .checkbox-group input { cursor: pointer; }
+        .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 30px; }
+    </style>
+</head>
+<body>
+  <div id="create-modal">
+      <div class="modal-content">
+          <div class="modal-header">
+              <h2>Create New Project</h2>
+          </div>
+          <div class="form-group">
+              <label for="project-name">Project Name</label>
+              <input type="text" id="project-name" placeholder="e.g. My Awesome Project">
+          </div>
+          <div class="form-group">
+              <label class="checkbox-group">
+                  <input type="checkbox" id="agent-boost"> Enable Agent Boost
+              </label>
+          </div>
+          <div class="modal-actions">
+              <button class="secondary" onclick="closeCreateModal()">Cancel</button>
+              <button onclick="submitCreateProject()">Create Project</button>
+          </div>
+      </div>
+  </div>
+
+  <div class="header">
+      <h1>Glide Projects</h1>
+      <div class="project-actions">
+          <button onclick="openCreateModal()"><i data-lucide="plus"></i> Create Project</button>
+          <input type="file" id="import-input" accept=".gld" onchange="importProject(this)">
+          <button class="secondary" onclick="document.getElementById('import-input').click()"><i data-lucide="upload"></i> Import .gld</button>
+      </div>
+  </div>
+  <div id="project-list">Loading...</div>
+  <script>
+    function openCreateModal() {
+        document.getElementById('project-name').value = '';
+        document.getElementById('agent-boost').checked = false;
+        document.getElementById('create-modal').style.display = 'block';
+        document.getElementById('project-name').focus();
+    }
+
+    function closeCreateModal() {
+        document.getElementById('create-modal').style.display = 'none';
+    }
+
+    function submitCreateProject() {
+        const name = document.getElementById('project-name').value;
+        const agentBoost = document.getElementById('agent-boost').checked;
+        if (!name) return;
+        
+        fetch('/api/dashboard/create', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name, agent_boost: agentBoost })
+        })
+        .then(r => r.json())
+        .then(data => {
+            if (data.status === 'ok') {
+                closeCreateModal();
+                loadProjects();
+            } else {
+                alert(data.detail || "Error creating project");
+            }
+        });
+    }
+
+    // Listen for Enter key in modal
+    document.getElementById('project-name').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') submitCreateProject();
+        if (e.key === 'Escape') closeCreateModal();
+    });
+
+    function deleteProject(name) {
+        if (!confirm(`Are you sure you want to delete "${name}"? This action cannot be undone.`)) return;
+        
+        fetch('/api/dashboard/delete/' + name, { method: 'DELETE' })
+        .then(r => r.json())
+        .then(data => {
+            if (data.status === 'ok') loadProjects();
+            else alert(data.detail || "Error deleting project");
+        });
+    }
+
+    function openProject(name) {
+        fetch('/api/dashboard/open/' + name, { method: 'POST' })
+            .then(r => r.json())
+            .then(data => {
+                if (data.redirect) window.location.href = data.redirect;
+                else alert(data.detail || "Error opening project");
+            });
+    }
+
+    async function exportProject(name) {
+        let targetPath = null;
+        console.log("Glide Dashboard: Exporting project:", name);
+        if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.save_as_dialog === 'function') {
+            console.log("Glide Dashboard: Pywebview API found, opening dialog...");
+            targetPath = await window.pywebview.api.save_as_dialog("Export Project", ["GLD files (*.gld)", "All files (*.*)"], name + '.gld');
+            console.log("Glide Dashboard: Dialog result:", targetPath);
+            if (!targetPath) return; // User cancelled
+        }
+        
+        fetch('/api/dashboard/export/' + name, { 
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ target_path: targetPath })
+        })
+        .then(r => r.json())
+        .then(data => {
+            if (data.status === 'ok') {
+                alert('Project exported to: ' + data.path);
+                loadProjects();
+            } else {
+                alert(data.detail || "Error exporting project");
+            }
+        });
+    }
+
+    function importProject(input) {
+        if (!input.files || input.files.length === 0) return;
+        const file = input.files[0];
+        const formData = new FormData();
+        formData.append('file', file);
+
+        fetch('/api/dashboard/import', { method: 'POST', body: formData })
+            .then(r => r.json())
+            .then(data => {
+                if (data.status === 'ok') {
+                    alert('Project imported: ' + data.name);
+                    loadProjects();
+                } else {
+                    alert(data.detail || "Error importing project");
+                }
+                input.value = '';
+            });
+    }
+
+    function loadProjects() {
+        fetch('/api/dashboard/projects')
+          .then(r => r.json())
+          .then(data => {
+            const list = document.getElementById('project-list');
+            list.innerHTML = data.projects.map(p => `
+                <div class="project-card">
+                    <div style="display: flex; align-items: center; gap: 12px;">
+                        <i data-lucide="${p.type === 'folder' ? 'folder' : 'file-text'}"></i>
+                        <span>${p.name}</span>
+                    </div>
+                    <div class="project-actions">
+                        ${p.type === 'folder' ? `<button class="secondary" onclick="exportProject('${p.name}')"><i data-lucide="package"></i> Export</button>` : ''}
+                        <button class="secondary" onclick="openProject('${p.name}')"><i data-lucide="external-link"></i> Open</button>
+                        <button class="danger" onclick="deleteProject('${p.name}')"><i data-lucide="trash-2"></i></button>
+                    </div>
+                </div>
+            `).join('');
+            lucide.createIcons();
+          });
+    }
+
+    loadProjects();
+    lucide.createIcons();
+  </script>
+</body>
+</html>
+
